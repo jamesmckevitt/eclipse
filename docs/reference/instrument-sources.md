@@ -98,4 +98,5 @@ Used by [full-CCD frames](../observe/full-ccd-frames.md); a run uses them only a
 | Dark current against temperature, set in the code | the 293 K value times 1.14e6 T^3 exp(-9080/T), held at its 198 K value below 198 K | MSSL test results |
 | `detector.read_noise_rms`, `detector.gain_e_per_dn`, `detector.dark_current_293k` | 5 electrons, 6.3 electrons per DN, 250 electrons per pixel per second | Not recorded |
 | `detector.wvl_res`, `detector.plate_scale_angle` | 22.3 mA per pixel, 1 arcsec per pixel | Not recorded |
-| `detector.ccd_temperature`, `detector.pix_size`, `detector.max_dn` | -60 Celsius, 13.5 micron, 65535 DN | Not recorded |
+| `detector.max_dn` | 16383 DN | eis_prep in SolarSoft, which marks 16383 DN, the top of EIS's 14-bit range, as saturated |
+| `detector.ccd_temperature`, `detector.pix_size` | -60 Celsius, 13.5 micron | Not recorded |

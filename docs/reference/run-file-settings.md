@@ -51,7 +51,7 @@ Every setting of a run file, with its default. A value with units is a number an
 | `qe_vis` | Quantum efficiency for visible light | `1.0` | `0.65` |
 | `read_noise_rms` | Read noise | `10 electron / pix` | `5 electron / pix` |
 | `gain_e_per_dn` | Electrons per DN | `2.78 electron / DN` | `6.3 electron / DN` |
-| `max_dn` | Where DN are clipped | `65535 DN / pix` | `65535 DN / pix` |
+| `max_dn` | Where DN are clipped | `65535 DN / pix` | `16383 DN / pix` |
 | `full_well` | Full well, for comparison only; nothing is clipped at it | `150000 electron / pix` | - |
 | `pix_size` | Pixel size | `13.5 um / pix` | `13.5 um / pix` |
 | `wvl_res` | Wavelength step per pixel | `16.9 mAA / pix` | `22.3 mAA / pix` |

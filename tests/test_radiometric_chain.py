@@ -517,6 +517,13 @@ def test_dn_are_whole_dn_per_pixel_whatever_the_unit_of_the_maximum():
     np.testing.assert_array_equal(dn, [50400.0, 65535.0])
 
 
+def test_eis_saturates_at_the_top_of_its_14_bit_range():
+    det = Detector_EIS()
+    gain = det.gain_e_per_dn.to_value(u.electron / u.DN)
+    dn = _digitise(np.array([16000.0, 20000.0]) * gain, det)
+    np.testing.assert_array_equal(dn, [16000.0, 16383.0])
+
+
 def test_dark_electrons_per_row_draw_as_over_every_pixel():
     mean = np.array([[1.0], [50.0], [400.0]])
     np.random.seed(5)
