@@ -1052,8 +1052,10 @@ class Detector_EIS:
     gain_e_per_dn: u.Quantity = field(
         default=6.3 * u.electron / u.DN,
         metadata={"source": _NOT_RECORDED, "unit": "electrons per DN"})
-    max_dn: u.Quantity = field(default=65535 * u.DN / u.pixel,
-                               metadata={"source": _NOT_RECORDED, "unit": "DN"})
+    max_dn: u.Quantity = field(
+        default=16383 * u.DN / u.pixel,
+        metadata={"source": "eis_prep in SolarSoft, which marks 16383 DN, the top of EIS's "
+                            "14-bit range, as saturated", "unit": "DN"})
     pix_size: u.Quantity = field(default=(13.5 * u.um).cgs / u.pixel,
                                  metadata={"source": _NOT_RECORDED, "unit": "micron"})
     wvl_res: u.Quantity = field(default=(22.3 * u.mAA).cgs / u.pixel,
