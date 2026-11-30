@@ -87,6 +87,22 @@ def _check_edges(edges, name: str) -> u.Quantity:
     return edges
 
 
+def _edge_tolerance(edges: np.ndarray, stored=None) -> float:
+    """
+    Distance from a cell edge within which a bound counts as on that edge.
+
+    A millionth of the smallest cell, or more for edges stored to less
+    precision, as single-precision edges far from zero round by more than
+    that. Four steps of the edges' precision cover the rounding of an edge
+    and of a bound worked out from it. `stored` is the data type the edges
+    are stored in, if they were converted from it; by default theirs.
+    """
+    edges = np.asarray(edges)
+    stored = edges.dtype if stored is None else np.dtype(stored)
+    precision = np.finfo(stored).eps if np.issubdtype(stored, np.floating) else 0.0
+    return max(1e-6 * float(np.diff(edges).min()), 4 * precision * float(np.abs(edges).max()))
+
+
 def edges_from_centres(centres: u.Quantity) -> u.Quantity:
     """
     Cell edges from cell centres.
@@ -289,9 +305,9 @@ class Atmosphere:
                                  f"{bounds}.")
             values = all_edges.value
             # Bounds often land on cell boundaries, so a cell counts as inside
-            # only if more than a millionth of it is, to keep rounding from
-            # adding the cell beyond.
-            tolerance = 1e-6 * np.diff(values).min()
+            # only if more of it than rounding is, to keep rounding from adding
+            # the cell beyond.
+            tolerance = _edge_tolerance(values)
             inside = np.flatnonzero((values[1:] - low > tolerance)
                                     & (high - values[:-1] > tolerance))
             if inside.size == 0:
