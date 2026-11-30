@@ -20,7 +20,8 @@ from eclipse.analysis import (
 )
 from eclipse.config import Detector_SWC, Simulation, Telescope_EUVST
 from eclipse.data_processing import create_uniform_intensity_cube, load_atmosphere
-from eclipse.radiometric import apply_focusing_optics_psf
+from eclipse.radiometric import (_kernel_reach, apply_focusing_optics_psf, spatial_psf_fwhm,
+                                 spectral_psf_fwhm)
 from eclipse.results_file import save_results
 from eclipse.synthesis import (
     apply_cube_cropping,
@@ -242,19 +243,23 @@ def test_psf_blurs_within_one_scan_position():
     Scan positions are exposed one after another, so a point source at one
     spreads along the slit and wavelength and leaves its neighbours dark.
     """
-    n_slit, n_scan, n_spec = 9, 3, 33
-    data = np.zeros((n_slit, n_scan, n_spec))
-    data[4, 1, 16] = 1.0
+    tel = Telescope_EUVST(psf_params=[2.0 * u.pix, 2.0 * u.pix])
+    det, sim = Detector_SWC(), Simulation()
+    # Just big enough to hold the kernels around the source.
+    n_slit = 2 * _kernel_reach(spatial_psf_fwhm(tel, det)) + 1
+    n_spec = 2 * _kernel_reach(spectral_psf_fwhm(tel, det, sim.slit_width)) + 1
+    row, column = n_slit // 2, n_spec // 2
+    data = np.zeros((n_slit, 3, n_spec))
+    data[row, 1, column] = 1.0
     cube = NDCube(data, wcs=_detector_wcs(n_spec), unit=u.photon / u.pix,
                   meta={"rest_wav": REST})
 
-    tel = Telescope_EUVST(psf_params=[2.0 * u.pix, 2.0 * u.pix])
-    out = apply_focusing_optics_psf(cube, tel, Detector_SWC(), Simulation())
+    out = apply_focusing_optics_psf(cube, tel, det, sim)
 
     assert out.data[:, 0, :].sum() == 0.0
     assert out.data[:, 2, :].sum() == 0.0
-    assert out.data[3, 1, 16] > 0.0
-    assert out.data[4, 1, 15] > 0.0
+    assert out.data[row - 1, 1, column] > 0.0
+    assert out.data[row, 1, column - 1] > 0.0
     # The kernel fits inside the frame, so no flux is lost.
     assert out.data[:, 1, :].sum() == pytest.approx(1.0, rel=1e-12)
 
