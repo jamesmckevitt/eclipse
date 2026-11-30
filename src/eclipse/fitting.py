@@ -1072,7 +1072,8 @@ def _guess_multi_params(wv: np.ndarray, prof: np.ndarray,
     full_guess = np.zeros(fit_config.n_full_params)
     for i, comp in enumerate(fit_config.components):
         base = 3 * i
-        full_guess[base] = peak if i == fit_config.primary_component else peak * 0.15
+        full_guess[base] = (peak if i == fit_config.primary_component
+                            else peak * _GUESS_FRACTION)
         full_guess[base + 1] = rest_wl[i] * doppler
         full_guess[base + 2] = sigma
     # A start outside a component's limits is moved to the nearest limit, as
