@@ -611,12 +611,17 @@ def distance_to_angle(distance: u.Quantity) -> u.Quantity:
 
 
 def parse_yaml_input(val):
-    """YAML value, with text read as a Quantity and a list of text as a list of them."""
+    """
+    YAML value, with text read as a Quantity.
+
+    A list of text becomes a list of quantities. A null in it stays None,
+    so `[null, 1 arcsec]` sweeps an optional setting off and on.
+    """
     if isinstance(val, str):
         return u.Quantity(val)
     elif isinstance(val, (list, tuple)):
-        if all(isinstance(v, str) for v in val):
-            return [u.Quantity(v) for v in val]
+        if all(isinstance(v, str) or v is None for v in val):
+            return [None if v is None else u.Quantity(v) for v in val]
         else:
             return list(val)
     else:
