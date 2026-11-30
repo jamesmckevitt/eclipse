@@ -315,7 +315,7 @@ def reproject_ndcube_heliocentric_to_helioprojective(new_cube_spec, sim, det, nc
         open along the whole scene.
     """
 
-    ny, nx, _ = new_cube_spec.shape
+    ny_in, nx_in, nl_in = new_cube_spec.shape
     wcs_hc = new_cube_spec.wcs
 
     dx = wcs_hc.wcs.cdelt[1] * wcs_hc.wcs.cunit[1]
@@ -325,24 +325,13 @@ def reproject_ndcube_heliocentric_to_helioprojective(new_cube_spec, sim, det, nc
 
     # The reference pixel goes at the middle of each spatial axis, so CRVAL
     # is the input's coordinate there.
-    crval_x_hc = (wcs_hc.wcs.crval[1] + ((nx + 1) / 2 - wcs_hc.wcs.crpix[1])
+    crval_x_hc = (wcs_hc.wcs.crval[1] + ((nx_in + 1) / 2 - wcs_hc.wcs.crpix[1])
                   * wcs_hc.wcs.cdelt[1]) * u.Unit(wcs_hc.wcs.cunit[1])
-    crval_y_hc = (wcs_hc.wcs.crval[2] + ((ny + 1) / 2 - wcs_hc.wcs.crpix[2])
+    crval_y_hc = (wcs_hc.wcs.crval[2] + ((ny_in + 1) / 2 - wcs_hc.wcs.crpix[2])
                   * wcs_hc.wcs.cdelt[2]) * u.Unit(wcs_hc.wcs.cunit[2])
     crval_x_hp = distance_to_angle(crval_x_hc).to_value(u.arcsec)
     crval_y_hp = distance_to_angle(crval_y_hc).to_value(u.arcsec)
 
-    wcs_hp = WCS(naxis=3)
-    wcs_hp.wcs.ctype = [wcs_hc.wcs.ctype[0], 'HPLN-TAN', 'HPLT-TAN']
-    wcs_hp.wcs.cunit = [wcs_hc.wcs.cunit[0], 'arcsec', 'arcsec']
-    wcs_hp.wcs.crpix = [wcs_hc.wcs.crpix[0],
-                        (nx + 1) / 2,
-                        (ny + 1) / 2]
-    wcs_hp.wcs.crval = [wcs_hc.wcs.crval[0], crval_x_hp, crval_y_hp]
-    wcs_hp.wcs.cdelt = [wcs_hc.wcs.cdelt[0], x_angle.to_value(u.arcsec), y_angle.to_value(u.arcsec)]
-    new_cube_spec_hp = NDCube(new_cube_spec.data, wcs=wcs_hp, unit=new_cube_spec.unit, meta=new_cube_spec.meta)
-
-    ny_in, nx_in, nl_in = new_cube_spec_hp.shape
     fov_x = nx_in * x_angle
     fov_y = ny_in * y_angle
     # A raster already has one column per slit position, so only its slit
