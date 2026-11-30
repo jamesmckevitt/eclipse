@@ -170,8 +170,8 @@ def _beyond_the_rates(error: ValueError) -> bool:
     return "interpolation range" in str(error)
 
 
-def _first_beyond_the_rates(name, temperature: u.Quantity, abundance: str, ion_kwargs: dict,
-                            probe) -> Optional[int]:
+def _first_temperature_beyond_the_rates(name, temperature: u.Quantity, abundance: str,
+                                        ion_kwargs: dict, probe) -> Optional[int]:
     """
     Index of the first of `temperature` beyond the rates CHIANTI tabulates, or None.
 
@@ -223,7 +223,7 @@ def _two_photon(ion, wavelength, density, unit, single_ion: list, ion_kwargs: di
             if not _beyond_the_rates(error) or len(ions) > 1:
                 raise
         # First temperature beyond the rates, found once.
-        first = _first_beyond_the_rates(
+        first = _first_temperature_beyond_the_rates(
             ion.ion_name, ion.temperature, abundance, ion_kwargs,
             lambda one: one.two_photon(wavelength, one_density))
         if first is None:
