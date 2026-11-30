@@ -26,8 +26,8 @@ import numpy as np
 from astropy.wcs import WCS
 from ndcube import NDCube
 
-from .utils import (checked_quantity, element_data, require_downsample_divides,
-                    require_uniform_grid)
+from .utils import (checked_quantity, element_data, proton_electron_ratio_once,
+                    require_downsample_divides, require_uniform_grid)
 
 __all__ = [
     "FORMAT_NAME",
@@ -828,17 +828,20 @@ def mass_per_electron(abundance: str, hdf5_dbase_root: Optional[str] = None) -> 
     ion_kwargs = {} if hdf5_dbase_root is None else {"hdf5_dbase_root": hdf5_dbase_root}
     ions = fiasco.list_ions(hdf5_dbase_root)
     abundances = {}
-    for symbol in fiasco.list_elements(hdf5_dbase_root):
-        # The abundance belongs to the element but is read through an ion,
-        # so any existing ion of it will do.
-        ion_name = next(name for name in ions if name.startswith(f"{symbol} "))
-        ion = fiasco.Ion(ion_name, _ABUNDANCE_PROBE_TEMPERATURE,
-                         abundance=abundance, **ion_kwargs)
-        try:
-            abundances[symbol] = float(ion.abundance)
-        except MissingDatasetException:
-            # The set does not list this element, so it has none.
-            continue
+    # Each Ion works out fiasco's ratio of protons to electrons, which the
+    # abundance does not need, so it is worked out once for them all.
+    with proton_electron_ratio_once(_ABUNDANCE_PROBE_TEMPERATURE.to_value(u.K)):
+        for symbol in fiasco.list_elements(hdf5_dbase_root):
+            # The abundance belongs to the element but is read through an ion,
+            # so any existing ion of it will do.
+            ion_name = next(name for name in ions if name.startswith(f"{symbol} "))
+            ion = fiasco.Ion(ion_name, _ABUNDANCE_PROBE_TEMPERATURE,
+                             abundance=abundance, **ion_kwargs)
+            try:
+                abundances[symbol] = float(ion.abundance)
+            except MissingDatasetException:
+                # The set does not list this element, so it has none.
+                continue
     if not abundances:
         raise ValueError(f"No element has an abundance in the set "
                          f"{abundance!r}; is the name right?")
