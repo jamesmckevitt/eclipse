@@ -659,7 +659,9 @@ def get_git_commit_id() -> str:
 
     Only a git checkout of ECLIPSE, with the package in its `src` folder,
     has one. An install inside another repository, such as a project's
-    `.venv`, gets "unknown", not that repository's commit.
+    `.venv`, gets "unknown", not that repository's commit. A checkout whose
+    `src` folder has changes not committed gets the commit followed by
+    "-dirty".
     """
     try:
         from importlib.resources import files
@@ -679,9 +681,16 @@ def get_git_commit_id() -> str:
             ["git", "rev-parse", "HEAD"],
             capture_output=True, text=True, cwd=pkg_path, timeout=5,
         )
-        if result.returncode == 0:
-            return result.stdout.strip()
-        return "unknown (not a git repository)"
+        if result.returncode != 0:
+            return "unknown (not a git repository)"
+        # Code that differs from the commit, or is not in it, is marked as
+        # git describe --dirty marks it.
+        changes = subprocess.run(
+            ["git", "status", "--porcelain", "--", "src"],
+            capture_output=True, text=True, cwd=pkg_path, timeout=5,
+        )
+        dirty = changes.returncode == 0 and changes.stdout.strip() != ""
+        return result.stdout.strip() + ("-dirty" if dirty else "")
     except Exception as e:
         return f"unknown ({e})"
 
