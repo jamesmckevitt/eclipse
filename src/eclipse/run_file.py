@@ -551,6 +551,7 @@ def _frame_settings(config: dict, name: str) -> dict:
     Settings not given take the defaults of the run's observation.
     """
     from .config import Simulation
+    from .main import DEFAULT_SYNTHESIS_FILE
 
     frame = config.get("frame")
     if not isinstance(frame, dict):
@@ -611,7 +612,7 @@ def _frame_settings(config: dict, name: str) -> dict:
                 f"'frame.{ignored[0]}' is for a run with an 'atmosphere' or an "
                 f"'emission_measure', whose band is synthesised for the frame. This run's "
                 f"frame holds the spectra in its 'synthesis_file' as they are.")
-        settings["synthesis"] = Path(config.get("synthesis_file", ""))
+        settings["synthesis"] = Path(config.get("synthesis_file", DEFAULT_SYNTHESIS_FILE))
         return settings
     band = frame.get("band", [f"{edge} Angstrom" for edge in _SW_BAND])
     step = frame.get("band_step")

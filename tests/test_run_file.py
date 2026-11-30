@@ -595,3 +595,21 @@ def test_making_a_frame_checks_the_keys_of_the_whole_run_file(tmp_path, monkeypa
         eclipse.make_frame(job, name="job")
     assert taken == {}
 
+
+def test_a_frame_without_a_synthesis_file_is_made_from_the_default_one(tmp_path, monkeypatch):
+    from eclipse import full_frame
+    from eclipse.main import DEFAULT_SYNTHESIS_FILE
+
+    monkeypatch.chdir(tmp_path)
+    Path(DEFAULT_SYNTHESIS_FILE).parent.mkdir(parents=True)
+    with h5py.File(DEFAULT_SYNTHESIS_FILE, "w"):
+        pass
+    taken = {}
+    monkeypatch.setattr(full_frame, "full_ccd_frame",
+                        lambda *args, **kwargs: taken.update(args=args))
+    monkeypatch.setattr(full_frame, "write_full_frame", lambda frame, path: path)
+    eclipse.make_frame({"simulation": {"expos": "5 s"}, "frame": {"slit_position": "0 arcsec"}},
+                       name="job")
+    # The file the observation reads when the run names none.
+    assert taken["args"] == (Path(DEFAULT_SYNTHESIS_FILE),)
+
