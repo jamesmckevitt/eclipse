@@ -26,7 +26,7 @@ import numpy as np
 from astropy.wcs import WCS
 from ndcube import NDCube
 
-from .utils import (checked_quantity, element_data, proton_electron_ratio_once,
+from .utils import (_bin_edges, checked_quantity, element_data, proton_electron_ratio_once,
                     require_downsample_divides, require_uniform_grid)
 
 __all__ = [
@@ -109,11 +109,7 @@ def edges_from_centres(centres: u.Quantity) -> u.Quantity:
     if centres.size < 2:
         raise ValueError("At least 2 centres are needed to place edges "
                          "between them.")
-    values = centres.value
-    inner = 0.5 * (values[1:] + values[:-1])
-    first = values[0] - (inner[0] - values[0])
-    last = values[-1] + (values[-1] - inner[-1])
-    return np.concatenate([[first], inner, [last]]) * centres.unit
+    return _bin_edges(centres.value) * centres.unit
 
 
 @dataclass(frozen=True)
