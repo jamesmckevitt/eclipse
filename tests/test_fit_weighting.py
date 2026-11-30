@@ -3,6 +3,7 @@
 Unweighted, a Gaussian line's velocity scatters 1.24 times more than its
 photons allow.
 """
+import astropy.constants as const
 import astropy.units as u
 import numpy as np
 import pytest
@@ -11,19 +12,21 @@ from ndcube import NDCube
 
 from eclipse.config import Detector_EIS, Detector_SWC, Simulation, Telescope_EUVST
 from eclipse.data_processing import create_uniform_intensity_cube
-from eclipse.fitting import FitComponent, FitConfig, _poisson_residuals, fit_cube_gauss
+from eclipse.fitting import (FitComponent, FitConfig, _poisson_background_start,
+                             _poisson_residuals, fit_cube_gauss)
 from eclipse.monte_carlo import _dark_time, expected_dn_uncertainty
 from eclipse.radiometric import dn_variance, to_dn, to_electrons
 
 REST = 195.119 * u.AA
 STEP = 0.0223 * u.AA
+C_KMS = const.c.to_value(u.km / u.s)
 
 
-def _wcs(n_wave):
+def _wcs(n_wave, step=STEP):
     wcs = WCS(naxis=3)
     wcs.wcs.ctype = ["WAVE", "HPLN-TAN", "HPLT-TAN"]
     wcs.wcs.cunit = ["cm", "arcsec", "arcsec"]
-    wcs.wcs.cdelt = [STEP.to_value(u.cm), 0.4, 0.16]
+    wcs.wcs.cdelt = [step.to_value(u.cm), 0.4, 0.16]
     wcs.wcs.crpix = [(n_wave + 1) / 2, 1.0, 1.0]
     wcs.wcs.crval = [REST.to_value(u.cm), 0.0, 0.0]
     return wcs
@@ -134,8 +137,8 @@ def test_the_poisson_residuals_add_up_to_the_deviance():
     assert residuals[0] == pytest.approx(-1.0)  # no counts: -sqrt(2 m)
 
 
-def _counts_cube(counts):
-    return NDCube(counts, wcs=_wcs(counts.shape[-1]), unit=u.photon / u.pixel,
+def _counts_cube(counts, step=STEP):
+    return NDCube(counts, wcs=_wcs(counts.shape[-1], step), unit=u.photon / u.pixel,
                   meta={"rest_wav": REST})
 
 
@@ -195,6 +198,46 @@ def test_scipy_and_mpfit_find_the_same_poisson_fit(components):
     centres = slice(1, None, 3)
     assert np.allclose(fits[0][..., centres], fits[1][..., centres], rtol=0, atol=1e-3 * step)
     assert np.allclose(fits[0][..., 0::3], fits[1][..., 0::3], rtol=1e-3, atol=1e-3)
+
+
+@pytest.mark.parametrize("backend", ["scipy", "mpfit"])
+def test_a_photon_fit_of_a_blend_measures_its_velocity_without_bias(backend):
+    """
+    Fe XII 195.119 and 195.179, peaks of 300 and 90 photons, on 1 photon per pixel.
+
+    About a third of the background pixels hold no photon, so the spectrum's
+    minimum is zero, the lower bound of the background. Started there, most
+    fits end in a worse minimum, 10 km/s red on average, and a fifth put a
+    line outside the window. Started at the most likely background, they
+    scatter 4 km/s about the truth.
+    """
+    step = 0.0169 * u.AA
+    n_wave, velocity, width = 41, 20.0, 2.0
+    x = np.arange(n_wave) - (n_wave - 1) / 2
+    expected = np.ones(n_wave)
+    for rest, peak in ((REST, 300.0), (195.179 * u.AA, 90.0)):
+        centre = float((rest * (1 + velocity / C_KMS) - REST) / step)
+        expected += peak * np.exp(-0.5 * ((x - centre) / width) ** 2)
+    np.random.seed(17)
+    counts = np.random.poisson(np.tile(expected, (200, 1, 1))).astype(float)
+    config = FitConfig(components=[FitComponent(REST), FitComponent(195.179 * u.AA, tie_width=0)],
+                       backend=backend)
+    fits, _, failed = fit_cube_gauss(_counts_cube(counts, step), n_jobs=1, fit_config=config,
+                                     poisson=True, return_failed=True)
+    ok = ~failed[:, 0]
+    centres = (fits[ok, 0][:, [1, 4]] - REST.to_value(u.cm)) / step.to_value(u.cm)
+    inside = np.all(np.abs(centres) <= (n_wave - 1) / 2 + 0.5, axis=1)
+    error = (fits[ok, 0, 1][inside] / REST.to_value(u.cm) - 1) * C_KMS - velocity
+    assert abs(np.mean(error)) < 1.0
+    assert np.std(error) < 5.0
+    assert inside.mean() > 0.98
+    assert ok.mean() > 0.99
+
+
+def test_with_no_lines_the_most_likely_background_is_the_mean_count():
+    counts = np.array([0.0, 1.0, 0.0, 2.0, 3.0, 0.0])
+    assert _poisson_background_start(counts, np.zeros(6)) == pytest.approx(1.0)
+    assert _poisson_background_start(np.zeros(6), np.zeros(6)) == 0.0
 
 
 @pytest.mark.parametrize("counts, uncertainty, message", [
