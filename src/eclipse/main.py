@@ -664,6 +664,35 @@ def _observed_input(config: dict) -> tuple:
     return uniform_intensity_mode, atmosphere_series_mode, synthesis_series_mode
 
 
+def _noise_free_cubes(entries, dim_names) -> tuple:
+    """
+    Noise-free cubes keyed for the results, with the cubes seen and the combinations of each.
+
+    Each entry is one noise-free cube, as a dict of its `key` of slit width
+    and binning (with the exposure time in a time series), the `cube`, the
+    `sweep` values of the first combination to make it, as
+    `_params_to_key` gives them, the cube `seen` before the instrument (or
+    None) and the keys of its `combinations`. A swept setting that tells
+    apart cubes sharing a key, such as `detector.wvl_res`, has its value
+    added to every key, in the order of `dim_names`. Otherwise the keys are
+    those of slit width and binning alone.
+    """
+    entries = list(entries)
+    groups = {}
+    for entry in entries:
+        groups.setdefault(entry["key"], []).append(entry["sweep"])
+    # In each cube's first combination, a setting that does not change the
+    # cube still has its first value, so only one that does can differ.
+    extra = [name for name in dim_names
+             if any(len({sweep.get(name) for sweep in group}) > 1 for group in groups.values())]
+    cubes, seen, combinations = {}, {}, {}
+    for entry in entries:
+        key = entry["key"] + tuple(entry["sweep"].get(name) for name in extra)
+        cubes[key], seen[key], combinations[key] = (entry["cube"], entry["seen"],
+                                                    entry["combinations"])
+    return cubes, seen, combinations
+
+
 def _move_aside_an_older_pickle(output_file: Path) -> None:
     """
     Move aside a results pickle of the same name from an older version.
@@ -1096,8 +1125,9 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
     observed_cache = {}
     # Synthesis-series raster, its metadata and its summed spectra, by sampling.
     raster_syntheses = {}
-    # Keyed by slit_width_arcsec (first match).
-    cube_reb_dict = {}
+    # Each noise-free cube the truth is fitted to, by rebin_cache key, for
+    # _noise_free_cubes.
+    noise_free = {}
 
     # Add offchip_bin_slit as a sweep dimension if needed
     if len(offchip_bin_slits) > 1:
@@ -1253,7 +1283,6 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
     # Load or create input cube
     raster = None
     raster_summed = {}
-    raster_cubes = {}
     synthesis = None
     # Metadata kept with the cubes from a single synthesis file: its dynamic
     # mode.
@@ -1448,9 +1477,10 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
                         if raster_mode else (sampling_key[0], offchip_bin_slit))
             if "slit_mask" in sim_sweep or "slit_length" in tel_sweep:
                 cube_key += slit_key
-            cube_reb_dict.setdefault(cube_key, cube_reb_binned)
-            if raster_mode:
-                raster_cubes[cube_key] = raster_summed[cube_reb_key]
+            noise_free[rebin_cache_key] = {
+                "key": cube_key, "cube": cube_reb_binned, "sweep": dict(_params_to_key(combo)),
+                "seen": raster_summed[cube_reb_key] if raster_mode else None,
+                "combinations": []}
 
         cube_reb_binned, ground_truth = rebin_cache[rebin_cache_key]
 
@@ -1579,6 +1609,7 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
                 parameters["raster.repeat"] = raster_repeat
 
             param_key = _params_to_key(parameters)
+            noise_free[rebin_cache_key]["combinations"].append(param_key)
 
             all_results[param_key] = {
                 "parameters": parameters,
@@ -1633,12 +1664,16 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
         output_file = results_path
 
         print(f"\nSaving results to {output_file}")
+        cube_reb_dict, raster_cubes, cube_reb_combinations = _noise_free_cubes(
+            noise_free.values(), dim_names)
         save_data = {
             "results": results,
             "config": config,
             "instrument": instrument,
             "cube_sim": cube_sim,
             "cube_reb_dict": cube_reb_dict,
+            # The keys of the combinations whose truth is fitted to each cube.
+            "cube_reb_combinations": cube_reb_combinations,
             "git_commit_id": git_commit_id,
             "software_version": software_version,
         }
