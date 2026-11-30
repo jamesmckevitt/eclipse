@@ -189,8 +189,13 @@ def read_emission_measure(path: str | Path, columns: Optional[slice] = None) -> 
     -------
     EmissionMeasure
     """
-    path = Path(path)
-    layout = read_emission_measure_layout(path)
+    return _read_emission_measure(Path(path), read_emission_measure_layout(path), columns)
+
+
+def _read_emission_measure(path: Path, layout: dict,
+                           columns: Optional[slice] = None) -> EmissionMeasure:
+    """:func:`read_emission_measure`, given the file's :func:`read_emission_measure_layout`."""
+    layout = dict(layout)
     if columns is not None:
         nx = layout["x_edges"].size - 1
         first = 0 if columns.start is None else columns.start

@@ -109,14 +109,6 @@ def _parse_date(date_str: str) -> _datetime:
     return parsed.astimezone(_tz.utc)
 
 
-def _date_to_year_fraction(date_str: str) -> float:
-    """Decimal year of an ISO date string."""
-    dt = _parse_date(date_str)
-    start = _datetime(dt.year, 1, 1, tzinfo=_tz.utc)
-    end = _datetime(dt.year + 1, 1, 1, tzinfo=_tz.utc)
-    return dt.year + (dt - start).total_seconds() / (end - start).total_seconds()
-
-
 # ---------------------------------------------------------------------------
 # Pre-flight ground calibration
 # ---------------------------------------------------------------------------
@@ -411,7 +403,6 @@ def _dz2025_reference(date_str: str, band: str) -> tuple[np.ndarray, np.ndarray]
     table = _dz2025_table()
     ref_wave = table[f"{band}_wave"]
     ref_area = table[f"{band}_ea"]
-    year_fr = table["year_fr"]
 
     # The fit covers 2007-2022. Outside it the end value is held, as in
     # interpol_eis_ea.pro, and effective_area warns as that routine does.

@@ -4,15 +4,13 @@ Instrument runs from a configuration file.
 
 from __future__ import annotations
 import argparse
+import math
 import os
 import sys
 import warnings
 from itertools import product as itertools_product
 from pathlib import Path
-import yaml
 import astropy.units as u
-import gzip
-import h5py
 
 from .config import AluminiumFilter, Detector_SWC, Detector_EIS, Telescope_EUVST, Telescope_EIS, Simulation, check_pinhole_lists, _load_throughput_table
 from .config import _FOCAL_PLANE_SETTINGS, _old_names_used, _same_setting
@@ -31,9 +29,9 @@ from .pinhole_diffraction import _pinholes_on
 from .radiometric import (across_slit_fwhm, spectral_optics_fwhm, spectral_psf_fwhm,
                           spectral_psf_margin)
 from .utils import (
-    parse_yaml_input, ensure_list, set_debug_mode, debug_break, debug_on_error,
+    parse_yaml_input, ensure_list, set_debug_mode, debug_on_error,
     deduplicate_list, get_git_commit_id, _get_software_version,
-    _parse_section, _params_to_key, _extract_config_params, _SECTION_LIST_FIELDS,
+    _parse_section, _params_to_key, _extract_config_params,
     rebin_slit_offchip, check_config_keys, load_yaml_config,
 )
 import dataclasses
@@ -58,6 +56,12 @@ _SYNTHESIS_KEYS = {"lines", "abundance", "vel_res", "vel_lim", "crop_y", "crop_z
                    "precision", "mass_per_electron", "hdf5_dbase_root", "n_workers",
                    "goft_temperature_chunk"}
 _RASTER_KEYS = {"start", "steps", "step", "repeats", "cadence", "centre", "direction"}
+
+# Simulation settings a run sets to the dataclass default when the config
+# leaves them out, so every combination has them.
+_SIM_DEFAULTED = ("slit_width", "expos", "vis_sl", "psf", "psf_boundary", "spectral_psf",
+                  "slit_mask", "focal_plane_dispersion", "noise", "readout_dark_current",
+                  "enable_pinholes")
 
 # Under MPI, a copy of a non-root rank's original stderr, taken before its
 # output is silenced.
@@ -963,29 +967,15 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         print(f"Off-chip slit binning values: {offchip_bin_slits} "
               f"(ground-based, all noise per pixel before summation)")
 
-    # Apply defaults for required params not specified anywhere
-    _sim_defaults = {
-        "slit_width": 0.2 * u.arcsec,
-        "expos": 1.0 * u.s,
-        "vis_sl": 0.0 * u.photon / (u.s * u.cm**2),
-        "psf": False,
-        "psf_boundary": "replicate",
-        "spectral_psf": "quadrature",
-        "slit_mask": False,
-        "focal_plane_dispersion": False,
-        "noise": True,
-        "readout_dark_current": True,
-        "enable_pinholes": False,
-    }
-    _det_defaults = {
-        "ccd_temperature": -60 * u.Celsius,
-    }
-    for attr, default in _sim_defaults.items():
+    # Settings not given anywhere take the dataclasses' defaults.
+    sim_defaults = {f.name: f.default for f in dataclasses.fields(Simulation)}
+    for attr in _SIM_DEFAULTED:
         if attr not in sim_fixed and attr not in sim_sweep:
-            sim_fixed[attr] = default
-    for attr, default in _det_defaults.items():
-        if attr not in det_fixed and attr not in det_sweep:
-            det_fixed[attr] = default
+            sim_fixed[attr] = sim_defaults[attr]
+    det_class = Detector_EIS if instrument == "EIS" else Detector_SWC
+    det_defaults = {f.name: f.default for f in dataclasses.fields(det_class)}
+    if "ccd_temperature" not in det_fixed and "ccd_temperature" not in det_sweep:
+        det_fixed["ccd_temperature"] = det_defaults["ccd_temperature"]
 
     def _swept(*attrs):
         """List of values for each simulation attribute in `attrs`: swept, or the fixed one."""
@@ -1054,12 +1044,13 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         if instrument != "EIS":
             sweep_dims[f"filter.{attr}"] = vals
 
-    dim_names = list(sweep_dims.keys())
-    dim_values = [sweep_dims[n] for n in dim_names]
-    total_combinations = 1
-    for v in dim_values:
-        total_combinations *= len(v)
+    def _dimensions():
+        """Names and values of the swept dimensions, and the number of combinations."""
+        names = list(sweep_dims)
+        values = [sweep_dims[n] for n in names]
+        return names, values, math.prod(len(v) for v in values)
 
+    dim_names, dim_values, total_combinations = _dimensions()
     print(f"\nRunning {total_combinations} parameter combination(s).")
     if sweep_dims:
         print("Swept dimensions:")
@@ -1144,22 +1135,14 @@ def run_config(config: dict, name: str, *, source: str | None = None,
     # Add offchip_bin_slit as a sweep dimension if needed
     if len(offchip_bin_slits) > 1:
         sweep_dims["offchip_bin_slit"] = offchip_bin_slits
-        dim_names = list(sweep_dims.keys())
-        dim_values = [sweep_dims[n] for n in dim_names]
-        total_combinations = 1
-        for v in dim_values:
-            total_combinations *= len(v)
+        dim_names, dim_values, total_combinations = _dimensions()
         print(f"\nUpdated to {total_combinations} parameter combination(s) (including offchip_bin_slit sweep).")
 
     # Each raster of a time series is observed on its own, so repeated
     # rasters, or the exposures of a sit-and-stare, are swept over.
     if raster_mode and raster_plan.repeats > 1:
         sweep_dims["raster.repeat"] = list(range(raster_plan.repeats))
-        dim_names = list(sweep_dims.keys())
-        dim_values = [sweep_dims[n] for n in dim_names]
-        total_combinations = 1
-        for v in dim_values:
-            total_combinations *= len(v)
+        dim_names, dim_values, total_combinations = _dimensions()
         print(f"\nUpdated to {total_combinations} parameter combination(s) (one per raster repeat).")
 
     def _combinations():
@@ -1204,21 +1187,21 @@ def run_config(config: dict, name: str, *, source: str | None = None,
             tel = Telescope_EIS(**tel_kwargs) if tel_kwargs else Telescope_EIS()
             det = Detector_EIS(**all_det) if all_det else Detector_EIS()
 
-        enable = all_sim.get("enable_pinholes", False)
+        enable = all_sim["enable_pinholes"]
         sim = Simulation(
             expos=all_sim["expos"],
             n_iter=n_iter,
             slit_width=all_sim["slit_width"],
             ncpu=ncpu,
             instrument=instrument,
-            vis_sl=all_sim.get("vis_sl", 0.0 * u.photon / (u.s * u.cm**2)),
-            psf=all_sim.get("psf", False),
-            psf_boundary=all_sim.get("psf_boundary", "replicate"),
-            spectral_psf=all_sim.get("spectral_psf", "quadrature"),
-            slit_mask=all_sim.get("slit_mask", False),
-            focal_plane_dispersion=all_sim.get("focal_plane_dispersion", False),
-            noise=all_sim.get("noise", True),
-            readout_dark_current=all_sim.get("readout_dark_current", True),
+            vis_sl=all_sim["vis_sl"],
+            psf=all_sim["psf"],
+            psf_boundary=all_sim["psf_boundary"],
+            spectral_psf=all_sim["spectral_psf"],
+            slit_mask=all_sim["slit_mask"],
+            focal_plane_dispersion=all_sim["focal_plane_dispersion"],
+            noise=all_sim["noise"],
+            readout_dark_current=all_sim["readout_dark_current"],
             enable_pinholes=enable,
             pinhole_sizes=pinhole_sizes if enable else [],
             pinhole_positions=pinhole_positions if enable else [],

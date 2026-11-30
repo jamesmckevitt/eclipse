@@ -19,7 +19,6 @@ import astropy.units as u
 import astropy.constants as const
 import joblib
 from scipy import sparse
-from tqdm import tqdm
 
 
 # Set from the command line or configuration
@@ -457,6 +456,20 @@ def onto_wavelength_bins(spectra: np.ndarray, wavelength: np.ndarray,
         shape=(wavelength.size, reference.size))
     flat = spectra.reshape(-1, wavelength.size)
     return np.asarray((weights.T @ flat.T).T).reshape(spectra.shape[:-1] + reference.shape)
+
+
+def _summed_onto(wavelength: u.Quantity, spectra, shape: tuple) -> np.ndarray:
+    """
+    Sum of `spectra`, each averaged onto the wavelength bins of `wavelength`.
+
+    `spectra` gives `(values, wavelengths)` pairs, with wavelength on the
+    last axis of `values` and the other axes `shape`. Each is taken as zero
+    outside its own wavelengths (:func:`onto_wavelength_bins`).
+    """
+    total = np.zeros(tuple(shape) + (wavelength.size,))
+    for values, own in spectra:
+        total += onto_wavelength_bins(values, own.to_value(wavelength.unit), wavelength.value)
+    return total
 
 
 def angle_to_distance(angle: u.Quantity) -> u.Quantity:
@@ -921,6 +934,11 @@ def tqdm_joblib(tqdm_object):
 def _fwhm_to_sigma(fwhm: float) -> float:
     """Gaussian sigma of a FWHM: FWHM / (2 * sqrt(2 * ln2))."""
     return fwhm / (2.0 * np.sqrt(2.0 * np.log(2.0)))
+
+
+def _thermal_speed(temperature: u.Quantity, mass: u.Quantity) -> u.Quantity:
+    """Thermal speed sqrt(k_B T / m), the 1-sigma spread of velocity along a line of sight."""
+    return np.sqrt(const.k_B * u.Quantity(temperature) / u.Quantity(mass))
 
 
 # Keys that moved or were renamed, so an old config is told where each went.

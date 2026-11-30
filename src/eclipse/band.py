@@ -23,7 +23,7 @@ import numpy as np
 import astropy.constants as const
 import astropy.units as u
 
-from .continuum import _beyond_the_rates, bins_to_cover
+from .continuum import _beyond_the_rates, _first_temperature_beyond_the_rates, bins_to_cover
 from .utils import proton_electron_ratio_once, usable_cpus
 
 FORMAT_NAME = "eclipse-band-lines"
@@ -253,17 +253,9 @@ def _band_lines_of_ion(atom, stage, temperature_K, densities_cm3, band, abundanc
             # For some ions, CHIANTI's level-resolved recombination and
             # ionisation rates stop short of the hottest temperatures. Use
             # fiasco's single-ion model there, as for ions with no such rates.
-            first = None
-            for index, temperature in enumerate(present.temperature):
-                one = fiasco.Ion((atom, stage), temperature[np.newaxis], abundance=abundance,
-                                 **kwargs)
-                try:
-                    _contribution_function(one, density[:1], {})
-                except ValueError as error:
-                    if not _beyond_the_rates(error):
-                        raise
-                    first = index
-                    break
+            first = _first_temperature_beyond_the_rates(
+                (atom, stage), present.temperature, abundance, kwargs,
+                lambda one: _contribution_function(one, density[:1], {}))
             if first is None:
                 raise
             # Recount the dropped levels, keyed by temperature index in the

@@ -80,17 +80,6 @@ def _with_photon_wavelength(cube: NDCube) -> NDCube:
     return NDCube(cube.data, wcs=cube.wcs, unit=cube.unit, meta=meta)
 
 
-def _photon_wavelengths(I_cube: NDCube, t_exp: u.Quantity, det, tel, sim,
-                        offchip_bin_slit: int, uniform_mode: bool) -> tuple:
-    """
-    Wavelengths of the mean and RMS photon energies, for `dn_variance`.
-
-    Binned along the slit as the DN are.
-    """
-    photons = _photons_on_the_detector(I_cube, t_exp, det, tel, sim, uniform_mode)[-1]
-    return binned_photon_wavelengths(photons, offchip_bin_slit)
-
-
 def _weighted(fit_config) -> bool:
     """Whether to weight the fits: yes by default, otherwise as the fitting block says."""
     return fit_config is None or fit_config.weighted
@@ -355,11 +344,21 @@ def simulate_once(
 
 def _simulate_once(I_cube: NDCube, t_exp: u.Quantity, det, tel, sim, *,
                    uniform_mode: bool = False, photon_shot_inverse_transform: bool = False,
-                   dark_current_inverse_transform: bool = False) -> Tuple[NDCube, ...]:
-    """:func:`simulate_once` without its checks of the cube's blur."""
+                   dark_current_inverse_transform: bool = False,
+                   noise_free: tuple | None = None,
+                   dark_time: u.Quantity | None = None) -> Tuple[NDCube, ...]:
+    """
+    :func:`simulate_once` without its checks of the cube's blur.
+
+    `noise_free` and `dark_time` are those of :func:`_photons_on_the_detector`
+    and :func:`_dark_time`, worked out here if not given.
+    """
+    if noise_free is None:
+        noise_free = _photons_on_the_detector(I_cube, t_exp, det, tel, sim, uniform_mode)
+    if dark_time is None:
+        dark_time = _dark_time(I_cube, t_exp, det, sim)
     (intensity_exp, photons_total, photons_throughput, photons_pixels, photons_focused,
-     photons_euv_pinholes) = _photons_on_the_detector(I_cube, t_exp, det, tel, sim,
-                                                      uniform_mode)
+     photons_euv_pinholes) = noise_free
 
     # With sim.noise False, every random draw below is replaced by its mean.
     noise = getattr(sim, "noise", True)
@@ -377,7 +376,7 @@ def _simulate_once(I_cube: NDCube, t_exp: u.Quantity, det, tel, sim, *,
         dark_current_inverse_transform=dark_current_inverse_transform,
         noise=noise,
         photon_shot_inverse_transform=photon_shot_inverse_transform,
-        dark_time=_dark_time(I_cube, t_exp, det, sim),
+        dark_time=dark_time,
     )
 
     # Visible stray light, through the filter.
@@ -385,7 +384,7 @@ def _simulate_once(I_cube: NDCube, t_exp: u.Quantity, det, tel, sim, *,
                                               noise=noise)
 
     # Visible light through the pinholes.
-    if sim.enable_pinholes and len(sim.pinhole_sizes) > 0:
+    if _pinholes_on(sim):
         electrons_pinholes = add_pinhole_visible_light(electrons_stray, t_exp,
                                                        det, sim, tel, noise=noise)
     else:
@@ -484,15 +483,19 @@ def monte_carlo(I_cube: NDCube, t_exp: u.Quantity, det, tel, sim, n_iter: int = 
     do_photon = fit_signals in ("both", "photon")
     rest_wavelength = I_cube.meta["rest_wav"]
 
+    # The steps up to the photons at the detector, and the dark time, are the
+    # same in every iteration.
+    noise_free = _photons_on_the_detector(I_cube, t_exp, det, tel, sim, uniform_mode)
+    dark_time = _dark_time(I_cube, t_exp, det, sim)
+
     # DN are weighted by uncertainties from their own signal, with the visible
     # light's share known. Photons are fitted by their Poisson likelihood, as
     # a pixel with none would have no uncertainty.
     visible = (_visible_electrons(I_cube, t_exp, det, tel, sim, offchip_bin_slit)
                if do_dn and _weighted(fit_config) else None)
     # A pixel's DN vary with the mean and RMS energies of its photons.
-    photon_wavelengths = (None if visible is None else _photon_wavelengths(
-        I_cube, t_exp, det, tel, sim, offchip_bin_slit, uniform_mode))
-    dark_time = _dark_time(I_cube, t_exp, det, sim)
+    photon_wavelengths = (None if visible is None else binned_photon_wavelengths(
+        noise_free[-1], offchip_bin_slit))
 
     def _dn_uncertainty(dn_data: np.ndarray) -> np.ndarray | None:
         if visible is None:
@@ -532,6 +535,7 @@ def monte_carlo(I_cube: NDCube, t_exp: u.Quantity, det, tel, sim, n_iter: int = 
                 uniform_mode=uniform_mode,
                 photon_shot_inverse_transform=photon_shot_inverse_transform,
                 dark_current_inverse_transform=dark_current_inverse_transform,
+                noise_free=noise_free, dark_time=dark_time,
             )
 
             if i == 0 and rank == 0:
@@ -608,6 +612,7 @@ def monte_carlo(I_cube: NDCube, t_exp: u.Quantity, det, tel, sim, n_iter: int = 
                 uniform_mode=uniform_mode,
                 photon_shot_inverse_transform=photon_shot_inverse_transform,
                 dark_current_inverse_transform=dark_current_inverse_transform,
+                noise_free=noise_free, dark_time=dark_time,
             )
 
         # With several fitting workers, the next iteration is simulated in a

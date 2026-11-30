@@ -18,8 +18,8 @@ from .radiometric import (_carry_photon_meta, _spectral_response, across_slit_fw
 from .radiometric import slit_image_width, spectral_blur_fwhm, spectral_psf_fwhm  # noqa: F401
 from .sampling import (centred_edges, light_onto_pixels, photons_onto_pixels, pixel_weights,
                        pixel_weights_through)
-from .utils import (_PHOTON_META, _bin_edges, _unpickle, distance_to_angle, _fwhm_to_sigma,
-                    has_wrong_velocity_sign, onto_wavelength_bins)
+from .utils import (_PHOTON_META, _bin_edges, _summed_onto, _unpickle, distance_to_angle,
+                    _fwhm_to_sigma, has_wrong_velocity_sign, onto_wavelength_bins)
 
 
 def load_atmosphere(pkl_file: str, metadata_line: str = None) -> tuple:
@@ -135,20 +135,19 @@ def sum_line_cubes(line_cubes: dict, reference_line: str) -> NDCube:
     ref_wavelengths = ref_cube.axis_world_coords_values(-1)[0]
     line_names = list(line_cubes.keys())
 
-    ny, nx, nw = ref_cube.data.shape
+    ny, nx, _ = ref_cube.data.shape
 
-    summed_data = np.zeros((ny, nx, nw))
+    def spectra():
+        for line_name, cube in tqdm(line_cubes.items(), desc="Summing line cubes", unit="line",
+                                    leave=False):
+            cube_wavelengths = cube.axis_world_coords_values(-1)[0]
+            ny_cube, nx_cube, _ = cube.data.shape
+            if ny_cube != ny or nx_cube != nx:
+                raise ValueError(f"Spatial dimensions mismatch for {line_name}: expected "
+                                 f"({ny}, {nx}), got ({ny_cube}, {nx_cube})")
+            yield cube.data, cube_wavelengths
 
-    for line_name, cube in tqdm(line_cubes.items(), desc="Summing line cubes", unit="line", leave=False):
-        cube_wavelengths = cube.axis_world_coords_values(-1)[0]
-
-        ny_cube, nx_cube, _ = cube.data.shape
-        if ny_cube != ny or nx_cube != nx:
-            raise ValueError(f"Spatial dimensions mismatch for {line_name}: expected ({ny}, {nx}), got ({ny_cube}, {nx_cube})")
-
-        summed_data += onto_wavelength_bins(cube.data,
-                                            cube_wavelengths.to_value(ref_wavelengths.unit),
-                                            ref_wavelengths.value)
+    summed_data = _summed_onto(ref_wavelengths, spectra(), (ny, nx))
 
     combined_meta = ref_cube.meta.copy()
     combined_meta.update({
@@ -315,7 +314,7 @@ def reproject_ndcube_heliocentric_to_helioprojective(new_cube_spec, sim, det, nc
         open along the whole scene.
     """
 
-    ny, nx, _ = new_cube_spec.shape
+    ny_in, nx_in, nl_in = new_cube_spec.shape
     wcs_hc = new_cube_spec.wcs
 
     dx = wcs_hc.wcs.cdelt[1] * wcs_hc.wcs.cunit[1]
@@ -325,24 +324,13 @@ def reproject_ndcube_heliocentric_to_helioprojective(new_cube_spec, sim, det, nc
 
     # The reference pixel goes at the middle of each spatial axis, so CRVAL
     # is the input's coordinate there.
-    crval_x_hc = (wcs_hc.wcs.crval[1] + ((nx + 1) / 2 - wcs_hc.wcs.crpix[1])
+    crval_x_hc = (wcs_hc.wcs.crval[1] + ((nx_in + 1) / 2 - wcs_hc.wcs.crpix[1])
                   * wcs_hc.wcs.cdelt[1]) * u.Unit(wcs_hc.wcs.cunit[1])
-    crval_y_hc = (wcs_hc.wcs.crval[2] + ((ny + 1) / 2 - wcs_hc.wcs.crpix[2])
+    crval_y_hc = (wcs_hc.wcs.crval[2] + ((ny_in + 1) / 2 - wcs_hc.wcs.crpix[2])
                   * wcs_hc.wcs.cdelt[2]) * u.Unit(wcs_hc.wcs.cunit[2])
     crval_x_hp = distance_to_angle(crval_x_hc).to_value(u.arcsec)
     crval_y_hp = distance_to_angle(crval_y_hc).to_value(u.arcsec)
 
-    wcs_hp = WCS(naxis=3)
-    wcs_hp.wcs.ctype = [wcs_hc.wcs.ctype[0], 'HPLN-TAN', 'HPLT-TAN']
-    wcs_hp.wcs.cunit = [wcs_hc.wcs.cunit[0], 'arcsec', 'arcsec']
-    wcs_hp.wcs.crpix = [wcs_hc.wcs.crpix[0],
-                        (nx + 1) / 2,
-                        (ny + 1) / 2]
-    wcs_hp.wcs.crval = [wcs_hc.wcs.crval[0], crval_x_hp, crval_y_hp]
-    wcs_hp.wcs.cdelt = [wcs_hc.wcs.cdelt[0], x_angle.to_value(u.arcsec), y_angle.to_value(u.arcsec)]
-    new_cube_spec_hp = NDCube(new_cube_spec.data, wcs=wcs_hp, unit=new_cube_spec.unit, meta=new_cube_spec.meta)
-
-    ny_in, nx_in, nl_in = new_cube_spec_hp.shape
     fov_x = nx_in * x_angle
     fov_y = ny_in * y_angle
     # A raster already has one column per slit position, so only its slit
@@ -359,14 +347,14 @@ def reproject_ndcube_heliocentric_to_helioprojective(new_cube_spec, sim, det, nc
             f"scan, {(pitch_y * u.pix).to(u.arcsec):.3f} along the slit), so nothing "
             f"would be left after rebinning.")
 
-    crpix_spec = (nl_in + 1) / 2
     crpix_y = (ny_out + 1) / 2
     crpix_x = (nx_out + 1) / 2
 
+    # The wavelengths are not changed, so the spectral axis keeps the input's WCS.
     wcs_tgt = WCS(naxis=3)
     wcs_tgt.wcs.ctype = [wcs_hc.wcs.ctype[0], 'HPLN-TAN', 'HPLT-TAN']
     wcs_tgt.wcs.cunit = [wcs_hc.wcs.cunit[0], 'arcsec', 'arcsec']
-    wcs_tgt.wcs.crpix = [crpix_spec, crpix_x, crpix_y]
+    wcs_tgt.wcs.crpix = [wcs_hc.wcs.crpix[0], crpix_x, crpix_y]
     wcs_tgt.wcs.crval = [wcs_hc.wcs.crval[0], crval_x_hp, crval_y_hp]
     wcs_tgt.wcs.cdelt = [wcs_hc.wcs.cdelt[0],
                         pitch_x.to_value(u.arcsec),

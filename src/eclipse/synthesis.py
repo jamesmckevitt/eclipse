@@ -21,8 +21,8 @@ from .utils import (element_data, proton_electron_ratio_once, require_uniform_gr
                     OBSERVER_SIDE, VELOCITY_CONVENTION)
 from .synthesis_file import (SpectralLine, Synthesis, _pixel_edges, _to_length, write_line_cubes,
                              write_synthesis)
-from .emission_measure import (EmissionMeasure, is_emission_measure_file,
-                               read_emission_measure, read_emission_measure_layout)
+from .emission_measure import (EmissionMeasure, _read_emission_measure, is_emission_measure_file,
+                               read_emission_measure_layout)
 from .band import (BAND_STEP, BandLines, IonLines, band_lines_for, band_spectra,
                    band_wavelengths, same_temperatures)
 from .projection import PROJECTIONS, CurvedSkyView, SkyView, disk_geometry
@@ -818,19 +818,24 @@ def _g_on_pixels(goft: Dict[str, dict], avg_ne: np.ndarray, logT_grid: np.ndarra
     """Each line's name and G, one line at a time, as `interpolate_g_on_dem` stores it."""
     nT, n_rows, n_cols = len(logT_grid), *avg_ne.shape[:2]
 
-    # Build query points for interpolation
-    logNe_flat = np.log10(avg_ne, where=avg_ne > 0.0,
-                         out=np.zeros_like(avg_ne)).transpose(2, 0, 1).ravel()
-    logT_flat = np.broadcast_to(logT_grid[:, None, None],
-                               (nT, n_rows, n_cols)).ravel()
-    query_pts = np.column_stack((logNe_flat, logT_flat))
+    # Query points, (temperature, pixel). A pixel with no plasma at a
+    # temperature is taken at log10(n_e) = 0, the same for every such pixel,
+    # so G is interpolated there once per temperature.
+    ne = avg_ne.transpose(2, 0, 1).reshape(nT, n_rows * n_cols)
+    full = ne > 0.0
+    logT = np.broadcast_to(logT_grid[:, None], ne.shape)
+    query_pts = np.column_stack((np.log10(ne[full]), logT[full]))
+    empty_pts = np.column_stack((np.zeros(nT, dtype=avg_ne.dtype), logT_grid))
 
     for name, info in goft.items():
         rgi = RegularGridInterpolator(
             (logN_grid, logT_goft), info["g_tn"],
             method="linear", bounds_error=False, fill_value=0.0
         )
-        g_flat = rgi(query_pts)
+        g_flat = np.empty(ne.shape)
+        g_flat[:] = rgi(empty_pts)[:, None]
+        if query_pts.size:
+            g_flat[full] = rgi(query_pts)
         yield name, g_flat.reshape(nT, n_rows, n_cols).transpose(1, 2, 0).astype(precision)
 
 
@@ -923,8 +928,10 @@ def build_em_tv(
     logT_cube : np.ndarray
         3D temperature cube, shape (nz, ny, nx).
     vel_cube : np.ndarray
-        3D velocity cube along the integration axis, or with a curved `sky`,
-        three cubes of velocity along the box's x, y and z.
+        3D cube of velocity away from the observer, positive for a redshift,
+        as :func:`line_of_sight_velocity` gives along an axis. With a curved
+        `sky`, three cubes of velocity along the box's x, y and z, positive
+        towards increasing coordinate.
     logT_grid : np.ndarray
         Temperature bin centres.
     vel_grid : np.ndarray
@@ -1657,7 +1664,7 @@ def _synthesise_emission_measure(args, precision: type, band, band_grid, band_st
         columns = image_columns_between(_to_length(layout["x_edges"]), args.image_x)
         print(f"  Image columns {columns.start} to {columns.stop - 1} of "
               f"{layout['x_edges'].size - 1} kept")
-    measure = read_emission_measure(args.emission_measure, columns=columns)
+    measure = _read_emission_measure(Path(args.emission_measure), layout, columns)
     logT_grid = np.log10(measure.temperature.to_value(u.K))
     em_tv = measure.emission_measure.to_value(u.cm**-5).astype(float)
     if measure.velocity is None:
@@ -2591,8 +2598,9 @@ def main(args=None) -> None:
     # the image is cut once made, before the band's spectrum.
     image_columns = columns = None
     if getattr(args, "image_x", None):
-        columns = image_columns_between(image_x_edges(reference_cube, view), args.image_x)
-        n_columns = image_x_edges(reference_cube, view).size - 1
+        x_edges = image_x_edges(reference_cube, view)
+        columns = image_columns_between(x_edges, args.image_x)
+        n_columns = x_edges.size - 1
         image_columns = (columns.start, n_columns)
         if sky is None:
             logT_cube, logN_cube, vel_data = (
