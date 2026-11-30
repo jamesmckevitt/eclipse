@@ -111,7 +111,7 @@ frame:
 | `band_lines` | Where to keep the band's lines for later frames | `run/input/band_lines.h5` |
 | `band_file` | Where the band's synthesis goes, which runs can share | `run/input/<run file name>_band.h5` |
 
-The last five need an `atmosphere`. The instrument settings come from the run's other sections.
+The last five need an `atmosphere`. The instrument settings come from the run's other sections, with the same defaults as the observation, so the PSF is off unless `simulation.psf` turns it on.
 
 ## Running it elsewhere
 

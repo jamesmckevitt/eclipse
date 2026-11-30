@@ -4,6 +4,8 @@ Instrument runs from a configuration file.
 
 from __future__ import annotations
 import argparse
+import contextlib
+import io
 import math
 import os
 import sys
@@ -710,10 +712,31 @@ def run_config(config: dict, name: str, *, source: str | None = None,
     Path
         Results file.
     """
+    return _run_config(config, name, source=source, debug=debug)
+
+
+def _check_config(config: dict, source: str, *, synthesis_made: bool = True) -> None:
+    """
+    Check a configuration's settings as `run_config` does, without observing.
+
+    The configuration objects of every combination are built, so a value
+    the observation would refuse is refused now. With `synthesis_made`
+    False, the `synthesis_file` is still to be made by ECLIPSE, and the
+    checks that read it wait until it is observed.
+    """
+    # The observation reports its settings and warnings when it runs.
+    with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()):
+        warnings.simplefilter("ignore")
+        _run_config(config, source, source=source, check=True, synthesis_made=synthesis_made)
+
+
+def _run_config(config: dict, name: str, *, source: str | None = None, debug: bool = False,
+                check: bool = False, synthesis_made: bool = True) -> Path | None:
+    """`run_config`, or with `check` only its checks; see `_check_config`."""
     source = name if source is None else source
     results_path = Path(f"run/result/{name}.h5")
 
-    _mpi_rank, _mpi_size = _set_up_process(debug)
+    _mpi_rank, _mpi_size = (0, 1) if check else _set_up_process(debug)
 
     instrument, n_iter, ncpu = _top_level_settings(config, source, _mpi_rank, _mpi_size)
 
@@ -768,6 +791,11 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         print(f"  Intensity: {uniform_intensity}")
         print(f"  Rest wavelength: {uniform_rest_wavelength}")
         print(f"  Thermal width (1-sigma): {uniform_thermal_width}")
+    elif not synthesis_made:
+        # ECLIPSE writes the synthesis as a synthesis file.
+        synthesis_file = config.get("synthesis_file", DEFAULT_SYNTHESIS_FILE)
+        synthesis_is_hdf5 = True
+        reference_line = config.get("reference_line")
     else:
         synthesis_file = config.get("synthesis_file", DEFAULT_SYNTHESIS_FILE)
         # Fall back to the pickle older versions wrote when the synthesis file
@@ -1057,67 +1085,6 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         for dim, vals in sweep_dims.items():
             print(f"  {dim}: {vals}")
 
-    # Load or create input cube
-    raster = None
-    raster_summed = {}
-    raster_cubes = {}
-    synthesis = None
-    # Metadata kept with the cubes from a single synthesis file: its dynamic
-    # mode.
-    file_meta = {}
-    if uniform_intensity_mode:
-        # A uniform intensity has no position along the slit for the
-        # fiducials to block.
-        if sim_fixed.get("slit_mask") or True in sim_sweep.get("slit_mask", []):
-            raise ValueError("simulation.slit_mask needs a scene along the slit, from a "
-                             "synthesis or an atmosphere, not a uniform intensity.")
-        cube_sim = None
-        print("\nSkipping atmosphere loading (uniform intensity mode).")
-    elif atmosphere_series_mode:
-        # The cubes are synthesised per combination in the loop, since the
-        # slit width and exposure time decide what the slit sees.
-        cube_sim = None
-        print("\nReading the atmosphere series...")
-        series = AtmosphereSeries(series_paths)
-        print(f"  {len(series)} snapshots from {series.times[0]:.3f} to {series.times[-1]:.3f}")
-        # Check the plan before computing the contribution functions, which
-        # take minutes and gigabytes.
-        RasterSynthesiser.check_plan(series, raster_plan, *_swept("slit_width", "expos"))
-        raster = RasterSynthesiser(series, synthesis_settings, reference_line=reference_line)
-    elif synthesis_series_mode:
-        # The spectra are read per combination in the loop, a strip of
-        # columns at a time, each column once.
-        cube_sim = None
-        print("\nReading the synthesis series...")
-        series = SynthesisSeries(series_paths, reference_line)
-        print(f"  {len(series)} snapshots from {series.times[0]:.3f} to {series.times[-1]:.3f}")
-        print(f"  Lines in the window of {reference_line}: {', '.join(series.lines)}")
-        SynthesisRaster.check_plan(series, raster_plan, *_swept("slit_width", "expos"))
-        raster = SynthesisRaster(series)
-    else:
-        print(f"\nLoading the synthesis from {synthesis_file}...")
-        print(f"Using '{reference_line}' as reference line for wavelength grid and metadata...")
-        if synthesis_is_hdf5:
-            # Read only the lines that reach the reference line's window and
-            # sum them on its wavelengths. The sum is resampled onto the
-            # detector grid per slit width in the loop.
-            synthesis = read_synthesis(synthesis_file, reference_line)
-            print(f"  Lines in its window: {', '.join(synthesis.lines)}")
-            if synthesis.source:
-                print(f"  Source: {synthesis.source}")
-            products = read_synthesis_products(synthesis_file, keys=("dynamic_mode",))
-            dynamic_mode_info = products.get("dynamic_mode", {"enabled": False})
-            summed_input = synthesis.summed(reference_line)
-            # Saved in the results as the spectra the instrument observed, if
-            # their wavelengths are evenly spaced so a WCS can describe them.
-            file_meta = {"dynamic_mode": dynamic_mode_info}
-            cube_sim = (synthesis.summed_cube(reference_line, summed_input, file_meta)
-                        if synthesis.evenly_spaced(reference_line) else None)
-        else:
-            cube_sim, dynamic_mode_info = load_atmosphere(synthesis_file, reference_line)
-
-        _check_dynamic_mode_synthesis(dynamic_mode_info, sweep_dims, sim_fixed)
-
     # Main sweep loop
     all_results = {}
     # cube_reb_cache: keyed by (slit_width_arcsec, plate_scale, wvl_res)
@@ -1219,12 +1186,18 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         return combo, offchip, repeat, fil, tel, det, sim
 
     def _with_focal_plane_width(det, all_det):
-        """`det` with the focal plane's pixel width where the observed line lands."""
+        """
+        `det` with the focal plane's pixel width where the observed line lands.
+
+        `det` as it is if the line is not known yet.
+        """
         if "wvl_res" in all_det:
             raise ValueError("simulation.focal_plane_dispersion takes the pixels' width from "
                              "the focal plane, so detector.wvl_res would be ignored; give one "
                              "or the other.")
         wavelength = _observed_wavelength()
+        if wavelength is None:
+            return det
         low, high = det.lit_band
         if not low <= wavelength <= high:
             raise ValueError(f"simulation.focal_plane_dispersion needs the observed line on the "
@@ -1240,10 +1213,13 @@ def run_config(config: dict, name: str, *, source: str | None = None,
     observed_wavelength = []
 
     def _observed_wavelength():
-        """Rest wavelength of the line the run observes, read once."""
+        """Rest wavelength of the line the run observes, read once; None if not known yet."""
         if not observed_wavelength:
             if uniform_intensity_mode:
                 found = uniform_rest_wavelength
+            elif not (raster_mode or synthesis_made):
+                # The synthesis is not made yet, so its line is not known.
+                return None
             elif synthesis_series_mode or (not raster_mode and synthesis_is_hdf5):
                 path = series_paths[0] if synthesis_series_mode else synthesis_file
                 layout = read_synthesis_layout(path, reference_line)
@@ -1264,6 +1240,71 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         for table in (tel.pm_table, tel.grating_table, tel.filter.al_table,
                       tel.filter.oxide_table, tel.filter.c_table):
             _load_throughput_table(table)
+
+    # A uniform intensity has no position along the slit for the fiducials
+    # to block.
+    if uniform_intensity_mode and (sim_fixed.get("slit_mask")
+                                   or True in sim_sweep.get("slit_mask", [])):
+        raise ValueError("simulation.slit_mask needs a scene along the slit, from a "
+                         "synthesis or an atmosphere, not a uniform intensity.")
+    if check:
+        return None
+
+    # Load or create input cube
+    raster = None
+    raster_summed = {}
+    raster_cubes = {}
+    synthesis = None
+    # Metadata kept with the cubes from a single synthesis file: its dynamic
+    # mode.
+    file_meta = {}
+    if uniform_intensity_mode:
+        cube_sim = None
+        print("\nSkipping atmosphere loading (uniform intensity mode).")
+    elif atmosphere_series_mode:
+        # The cubes are synthesised per combination in the loop, since the
+        # slit width and exposure time decide what the slit sees.
+        cube_sim = None
+        print("\nReading the atmosphere series...")
+        series = AtmosphereSeries(series_paths)
+        print(f"  {len(series)} snapshots from {series.times[0]:.3f} to {series.times[-1]:.3f}")
+        # Check the plan before computing the contribution functions, which
+        # take minutes and gigabytes.
+        RasterSynthesiser.check_plan(series, raster_plan, *_swept("slit_width", "expos"))
+        raster = RasterSynthesiser(series, synthesis_settings, reference_line=reference_line)
+    elif synthesis_series_mode:
+        # The spectra are read per combination in the loop, a strip of
+        # columns at a time, each column once.
+        cube_sim = None
+        print("\nReading the synthesis series...")
+        series = SynthesisSeries(series_paths, reference_line)
+        print(f"  {len(series)} snapshots from {series.times[0]:.3f} to {series.times[-1]:.3f}")
+        print(f"  Lines in the window of {reference_line}: {', '.join(series.lines)}")
+        SynthesisRaster.check_plan(series, raster_plan, *_swept("slit_width", "expos"))
+        raster = SynthesisRaster(series)
+    else:
+        print(f"\nLoading the synthesis from {synthesis_file}...")
+        print(f"Using '{reference_line}' as reference line for wavelength grid and metadata...")
+        if synthesis_is_hdf5:
+            # Read only the lines that reach the reference line's window and
+            # sum them on its wavelengths. The sum is resampled onto the
+            # detector grid per slit width in the loop.
+            synthesis = read_synthesis(synthesis_file, reference_line)
+            print(f"  Lines in its window: {', '.join(synthesis.lines)}")
+            if synthesis.source:
+                print(f"  Source: {synthesis.source}")
+            products = read_synthesis_products(synthesis_file, keys=("dynamic_mode",))
+            dynamic_mode_info = products.get("dynamic_mode", {"enabled": False})
+            summed_input = synthesis.summed(reference_line)
+            # Saved in the results as the spectra the instrument observed, if
+            # their wavelengths are evenly spaced so a WCS can describe them.
+            file_meta = {"dynamic_mode": dynamic_mode_info}
+            cube_sim = (synthesis.summed_cube(reference_line, summed_input, file_meta)
+                        if synthesis.evenly_spaced(reference_line) else None)
+        else:
+            cube_sim, dynamic_mode_info = load_atmosphere(synthesis_file, reference_line)
+
+        _check_dynamic_mode_synthesis(dynamic_mode_info, sweep_dims, sim_fixed)
 
     def _check_offchip_bins(fov_along_slit):
         """Refuse an offchip_bin_slit that bins more rows than a combination's scene covers."""

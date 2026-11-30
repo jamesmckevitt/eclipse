@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import dataclasses
 import hashlib
 import json
 import os
@@ -461,7 +462,7 @@ def check(config: dict, name: str, steps: tuple = ("synthesise", "observe", "fra
 
 def _check(config: dict, name: str, steps: tuple) -> Optional[dict]:
     """`check`, returning the frame's settings if `steps` makes one, so they are read once."""
-    from .main import _validate_config_keys
+    from .main import _check_config, _validate_config_keys
 
     frame = None
 
@@ -484,6 +485,10 @@ def _check(config: dict, name: str, steps: tuple) -> Optional[dict]:
                     f"{key.replace('_', ' ').capitalize()} file not found: {source}")
     observed = observation_config(config, name)
     if "observe" in steps:
+        # The values too, as the observation comes after the synthesis.
+        _check_config(observed, name, synthesis_made=not synthesises(config))
+    elif frame is not None:
+        # The frame reads the same sections.
         _validate_config_keys(observed, str(observed.get("instrument", "SWC")).upper())
     return frame
 
@@ -546,7 +551,11 @@ def _frame_settings(config: dict, name: str) -> dict:
     and the frame's exposure and slit width from `frame:` if it gives them.
     A run with an atmosphere synthesises the band under the slit for its
     frame; one with a `synthesis_file` makes its frame from that file.
+    Settings not given take the defaults of the run's observation.
     """
+    from .config import Simulation
+    from .main import DEFAULT_SYNTHESIS_FILE
+
     frame = config.get("frame")
     if not isinstance(frame, dict):
         raise ValueError("A run makes a frame from its 'frame:' section; this one has none.")
@@ -561,16 +570,17 @@ def _frame_settings(config: dict, name: str) -> dict:
         if own not in frame and key in simulation:
             used[key] = simulation[key]
     used = _one_value("simulation", used)
-    exposure = frame.get("exposure", used.pop("expos", None))
-    if exposure is None:
-        raise ValueError("A frame needs an exposure time: give 'frame.exposure', or one "
-                         "'simulation.expos'.")
+    defaults = {field.name: field.default for field in dataclasses.fields(Simulation)}
+    for key in _FRAME_SIMULATION_KEYS:
+        used.setdefault(key, defaults[key])
+    exposure = frame.get("exposure", used.pop("expos", defaults["expos"]))
     if isinstance(exposure, (list, tuple)):
         if len(exposure) != 1:
             raise ValueError(f"A frame takes one exposure time, got {exposure!r}.")
         exposure = exposure[0]
     exposure = u.Quantity(exposure)
-    slit_width = u.Quantity(frame.get("slit_width", used.pop("slit_width", 0.2 * u.arcsec)))
+    slit_width = u.Quantity(frame.get("slit_width",
+                                      used.pop("slit_width", defaults["slit_width"])))
     settings = {
         "slit_position": u.Quantity(frame["slit_position"]),
         "exposure": exposure,
@@ -605,7 +615,7 @@ def _frame_settings(config: dict, name: str) -> dict:
                 f"'frame.{ignored[0]}' is for a run with an 'atmosphere' or an "
                 f"'emission_measure', whose band is synthesised for the frame. This run's "
                 f"frame holds the spectra in its 'synthesis_file' as they are.")
-        settings["synthesis"] = Path(config.get("synthesis_file", ""))
+        settings["synthesis"] = Path(config.get("synthesis_file", DEFAULT_SYNTHESIS_FILE))
         return settings
     band = frame.get("band", [f"{edge} Angstrom" for edge in _SW_BAND])
     step = frame.get("band_step")
@@ -644,7 +654,7 @@ def _band_config(config: dict, settings: dict, frame: dict, band) -> dict:
 
     # The slit, and as far either side as the blur across it reaches.
     reach = settings["slit_width"].to_value(u.arcsec) / 2
-    if settings["options"].get("psf", True):
+    if settings["options"]["psf"]:
         telescope = Telescope_EUVST(filter=AluminiumFilter(**settings["filter"]),
                                     **settings["telescope"])
         across = across_slit_fwhm(telescope)
