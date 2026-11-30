@@ -361,7 +361,7 @@ _EARLIER_VALUES = {
     "Detector_EIS": dict(_MATERIAL),
     "AluminiumFilter": {"visible_decade_thickness": 170.0 * u.angstrom},
     "Simulation": {"pinhole_visible_wavelength": 600.0 * u.nm, "readout_dark_current": False,
-                   "focal_plane_dispersion": False},
+                   "focal_plane_dispersion": False, "pinhole_wavelengths": []},
 }
 
 

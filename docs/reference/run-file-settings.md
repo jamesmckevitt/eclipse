@@ -18,7 +18,8 @@ Every setting of a run file, with its default. A value with units is a number an
 | `thermal_width` | That line's 1-sigma width, as a velocity | `20 km/s` |
 | `pinhole_sizes` | Pinhole diameters (SWC); see [Pinholes](#pinholes) | none |
 | `pinhole_positions` | Each pinhole's place along the slit, from 0 to 1 | none |
-| `pinhole_positions_spectral` | Each pinhole's place along the spectral axis, from 0 to 1 | the middle |
+| `pinhole_wavelengths` | Each pinhole's place along the dispersion, as the wavelength that lands there | the middle of the window |
+| `pinhole_positions_spectral` | Deprecated. Each pinhole's place as a fraction of the line's own spectral window, from 0 to 1 | the middle |
 | `atmosphere_series` | A time series of atmosphere files; see [Rasters and sit-and-stares](../observe/rasters.md) | none |
 | `synthesis_series` | A time series of synthesis files; see [Rasters and sit-and-stares](../observe/rasters.md#from-synthesis-files) | none |
 | `atmosphere` | An atmosphere file to synthesise first; see [Run files](../run-files.md) | none |
@@ -130,7 +131,9 @@ Each component also takes `velocity_limits` and `width_limits`, the lowest and h
 
 ## Pinholes
 
-`pinhole_sizes` and `pinhole_positions` have one entry per pinhole, as does `pinhole_positions_spectral` if given. `simulation.enable_pinholes` switches them on. They model defects in SWC's filter, for filter engineering.
+`pinhole_sizes` and `pinhole_positions` have one entry per pinhole, as does `pinhole_wavelengths` if given. `simulation.enable_pinholes` switches them on. They model defects in SWC's filter, for filter engineering.
+
+A pinhole given by its wavelength sits where light of that wavelength lands on the SW focal plane, so it affects each line differently. `pinhole_positions_spectral` instead puts a pinhole at the same place in every line's window. It is deprecated, and cannot be given with `pinhole_wavelengths`.
 
 ## atmosphere and synthesis { data-routes="mhd dem" }
 

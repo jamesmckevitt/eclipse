@@ -567,19 +567,25 @@ def _table_value(table, wavelength: u.Quantity) -> float | np.ndarray:
     return _interp_tr(wavelength_nm, wl_tab, values)
 
 
-def check_pinhole_lists(sizes: list, positions: list, spectral: list) -> tuple[list, list]:
+def check_pinhole_lists(sizes: list, positions: list, spectral: list,
+                        wavelengths: list = ()) -> tuple[list, list]:
     """
     Check the paired pinhole lists and return the positions as floats.
 
     Used for both configuration files and a directly built `Simulation`.
+    Warns with a FutureWarning if `spectral` is given.
 
     Parameters
     ----------
     sizes, positions : list
         Pinhole diameters and positions along the slit, one per pinhole.
     spectral : list
-        Positions along the spectral axis, one per pinhole, or empty to put
-        every pinhole at the centre of the spectral window.
+        Positions along the spectral axis, one per pinhole, as fractions of
+        the observed line's own window, or empty.
+    wavelengths : list, optional
+        Wavelength at each pinhole, one per pinhole, or empty. It cannot be
+        given with `spectral`. With neither, every pinhole is at the middle
+        of the spectral window. Default empty.
 
     Returns
     -------
@@ -593,23 +599,47 @@ def check_pinhole_lists(sizes: list, positions: list, spectral: list) -> tuple[l
             f"per pinhole, so they must have the same length. Got "
             f"{len(sizes)} size(s) and {len(positions)} position(s)."
         )
+    if len(spectral) and len(wavelengths):
+        raise ValueError(
+            "pinhole_positions_spectral and pinhole_wavelengths both place the pinholes "
+            "along the spectral axis, so give only one of them. pinhole_wavelengths places "
+            "each pinhole by its wavelength, the same for every line observed."
+        )
     if spectral and len(spectral) != len(sizes):
         raise ValueError(
             f"pinhole_positions_spectral, when given, must have the same "
             f"length as pinhole_sizes. Got {len(spectral)} spectral "
             f"position(s) and {len(sizes)} size(s)."
         )
-    return (_fractions(positions, "pinhole_positions"),
-            _fractions(spectral, "pinhole_positions_spectral"))
+    if len(wavelengths) and len(wavelengths) != len(sizes):
+        raise ValueError(
+            f"pinhole_wavelengths, when given, must have the same length as "
+            f"pinhole_sizes. Got {len(wavelengths)} wavelength(s) and {len(sizes)} size(s)."
+        )
+    for idx, wavelength in enumerate(wavelengths):
+        if not (isinstance(wavelength, u.Quantity) and wavelength.isscalar
+                and wavelength.unit.is_equivalent(u.AA)
+                and np.isfinite(wavelength.value) and wavelength.value > 0):
+            raise ValueError(f"pinhole_wavelengths[{idx}] must be a wavelength, such as "
+                             f"195.119 Angstrom; got {wavelength!r}.")
+    checked = (_fractions(positions, "pinhole_positions"),
+               _fractions(spectral, "pinhole_positions_spectral"))
+    if spectral:
+        from .deprecated import _warn
+        _warn("pinhole_positions_spectral",
+              "it is a fraction of the observed line's own spectral window, not of the "
+              "detector, so it puts a pinhole at the same place next to every line. Give "
+              "pinhole_wavelengths instead, the wavelength at each pinhole.")
+    return checked
 
 
 def _fractions(values: list, name: str) -> list:
     """`values` as floats, refusing any outside [0, 1].
 
-    Both position lists are fractions of the way across the detector, and a
-    value outside would put the pinhole off it without a warning. Converting
-    also stops a quoted YAML value such as '0.3' reaching the diffraction
-    code as a string.
+    Both position lists are fractions, of the slit or of the spectral
+    window, and a value outside would put the pinhole off it without a
+    warning. Converting also stops a quoted YAML value such as '0.3'
+    reaching the diffraction code as a string.
     """
     out = []
     for idx, value in enumerate(values):
@@ -617,13 +647,13 @@ def _fractions(values: list, name: str) -> list:
             as_float = float(value)
         except (TypeError, ValueError):
             raise ValueError(
-                f"{name}[{idx}] is {value!r}. Positions are a plain fraction "
-                f"of the detector, so they carry no units."
+                f"{name}[{idx}] is {value!r}. Positions are a plain fraction, "
+                f"so they carry no units."
             ) from None
         if not 0.0 <= as_float <= 1.0:
             raise ValueError(
                 f"{name}[{idx}] is {as_float}. Positions are a fraction of the "
-                f"way across the detector and must lie in [0, 1]."
+                f"way across and must lie in [0, 1]."
             )
         out.append(as_float)
     return out
@@ -1613,7 +1643,15 @@ class Simulation:
         Position of each pinhole along the slit, as a fraction from 0 to 1.
     pinhole_positions_spectral : list of float
         Position of each pinhole along the spectral axis, as a fraction from
-        0 to 1. Default empty, for the middle.
+        0 to 1 of the observed line's own spectral window, not of the
+        detector, so a pinhole is at the same place next to every line.
+        Deprecated, use `pinhole_wavelengths`. Default empty.
+    pinhole_wavelengths : list of u.Quantity
+        Wavelength at each pinhole, which places it on the SW focal plane
+        where light of that wavelength lands, at the slit centre. It decides
+        which lines a pinhole contaminates. Not with
+        `pinhole_positions_spectral`. With neither, every pinhole is at the
+        middle of the spectral window. Default empty. Keyword only.
     pinhole_visible_wavelength : u.Quantity
         Wavelength of the visible light through the pinholes, which sets its
         diffraction. Default 600 nm. Keyword only.
@@ -1654,11 +1692,11 @@ class Simulation:
     enable_pinholes: bool = False
     pinhole_sizes: List[u.Quantity] = field(default_factory=list)
     pinhole_positions: List[float] = field(default_factory=list)
-    # A fraction of the detector width. On a slit-scan spectrograph it decides
-    # which lines a pinhole contaminates.
+    # A fraction of the observed line's own window, so the same for every line.
     pinhole_positions_spectral: List[float] = field(default_factory=list)
     pinhole_visible_wavelength: u.Quantity = field(
         default=600.0 * u.nm, kw_only=True, metadata={"source": _NOT_RECORDED, "unit": "nm"})
+    pinhole_wavelengths: List[u.Quantity] = field(default_factory=list, kw_only=True)
 
     @property
     def slit_scan_step(self) -> u.Quantity:
@@ -1711,6 +1749,7 @@ class Simulation:
         # The pinhole lists are zipped, so a length mismatch would drop
         # pinholes. Checked here as well as in main(), as a Simulation can be
         # built directly.
+        self.pinhole_wavelengths = list(self.pinhole_wavelengths)
         self.pinhole_positions, self.pinhole_positions_spectral = check_pinhole_lists(
             self.pinhole_sizes, self.pinhole_positions,
-            self.pinhole_positions_spectral)
+            self.pinhole_positions_spectral, self.pinhole_wavelengths)

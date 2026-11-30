@@ -412,7 +412,8 @@ _IGNORED_SIMULATION_FIELDS = ("expos", "n_iter", "ncpu", "focal_plane_dispersion
 # `enable_pinholes`.
 _UNCHECKED_FIELDS = frozenset(_FROM_SIMULATION + _IGNORED_SIMULATION_FIELDS
                               + ("pinhole_sizes", "pinhole_positions",
-                                 "pinhole_positions_spectral", "pinhole_visible_wavelength"))
+                                 "pinhole_positions_spectral", "pinhole_wavelengths",
+                                 "pinhole_visible_wavelength"))
 
 
 def _same(a, b) -> bool:
