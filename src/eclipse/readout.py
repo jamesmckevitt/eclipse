@@ -646,7 +646,17 @@ def _along_columns(rate: np.ndarray, exposure, sequence: ReadoutSequence,
     the probabilities raised to `power`. Charge left by packets dumped in
     the clear arrives in the first rows read.
     """
-    n_rows, n_columns = rate.shape
+    return _column_transfer(rate.shape[0], exposure, sequence, power)(rate)
+
+
+def _column_transfer(n_rows: int, exposure, sequence: ReadoutSequence, power: int = 1):
+    """
+    :func:`_along_columns` for frames of `n_rows` rows, as a function of `rate`.
+
+    The transfer probabilities and dwell times are worked out once, and the
+    count of lit pixels each packet crossed once for each pattern of lit
+    pixels, so frames carried in turn share them.
+    """
     total_rows = n_rows + sequence.parallel_overscan_rows
     lit = not sequence.shutter
     # Charge from packets dumped in the clear can arrive up to dump_rows later.
@@ -655,38 +665,49 @@ def _along_columns(rate: np.ndarray, exposure, sequence: ReadoutSequence,
                                          most=latest) ** power
     if lit:
         kernel = np.concatenate([[0.0], sequence.dwell(n_rows)])
-        # Zero packets whose path crossed no lit pixel, where FFT rounding
-        # noise (about 1e-16 of the brightest row) would give them a mean
-        # photon energy made of noise. The count of lit pixels crossed is
-        # good to far better than a half.
-        crossed = fftconvolve((rate > 0).astype(float),
-                              (kernel > 0).astype(float)[:, np.newaxis],
-                              mode="full", axes=0)[:total_rows]
-    arrived = np.zeros((total_rows, n_columns))
-    for k, weight in enumerate(probability):
-        weighted = rate * weight[:, np.newaxis]
-        # Indexed by arrival, k packets after collection; the first k rows come
-        # from packets dumped in the clear.
-        packets = np.zeros((total_rows, n_columns))
+    last = {}
+
+    def carry(rate: np.ndarray) -> np.ndarray:
+        n_columns = rate.shape[1]
         if lit:
-            if k < total_rows:
-                # Read-out smear: the rate convolved with the dwell times. Terms
-                # past the last image row are the parallel overscan.
-                reading = fftconvolve(weighted, kernel[:, np.newaxis], mode="full",
-                                      axes=0)[:total_rows]
-                reading[crossed < 0.5] = 0.0
-                packets[k:] += reading[:total_rows - k]
-            packets += _cleared(weighted, sequence, np.arange(total_rows) - k)
-            # Clip FFT rounding noise (about 1e-20) that would give the Poisson
-            # draw a negative mean.
-            np.maximum(packets, 0.0, out=packets)
-        if exposure is not None and k < total_rows:
-            # Exposure: row r's charge arrives in packet r + k, in the parallel
-            # overscan for the last rows.
-            end = min(n_rows + k, total_rows)
-            packets[k:end] += (weighted * u.Quantity(exposure).to_value(u.s))[:end - k]
-        arrived += packets
-    return arrived
+            # Zero packets whose path crossed no lit pixel, where FFT rounding
+            # noise (about 1e-16 of the brightest row) would give them a mean
+            # photon energy made of noise. The count of lit pixels crossed is
+            # good to far better than a half.
+            lit_pixels = rate > 0
+            if "lit" not in last or not np.array_equal(last["lit"], lit_pixels):
+                last["lit"] = lit_pixels
+                last["crossed"] = fftconvolve(lit_pixels.astype(float),
+                                              (kernel > 0).astype(float)[:, np.newaxis],
+                                              mode="full", axes=0)[:total_rows]
+            crossed = last["crossed"]
+        arrived = np.zeros((total_rows, n_columns))
+        for k, weight in enumerate(probability):
+            weighted = rate * weight[:, np.newaxis]
+            # Indexed by arrival, k packets after collection; the first k rows
+            # come from packets dumped in the clear.
+            packets = np.zeros((total_rows, n_columns))
+            if lit:
+                if k < total_rows:
+                    # Read-out smear: the rate convolved with the dwell times.
+                    # Terms past the last image row are the parallel overscan.
+                    reading = fftconvolve(weighted, kernel[:, np.newaxis], mode="full",
+                                          axes=0)[:total_rows]
+                    reading[crossed < 0.5] = 0.0
+                    packets[k:] += reading[:total_rows - k]
+                packets += _cleared(weighted, sequence, np.arange(total_rows) - k)
+                # Clip FFT rounding noise (about 1e-20) that would give the
+                # Poisson draw a negative mean.
+                np.maximum(packets, 0.0, out=packets)
+            if exposure is not None and k < total_rows:
+                # Exposure: row r's charge arrives in packet r + k, in the
+                # parallel overscan for the last rows.
+                end = min(n_rows + k, total_rows)
+                packets[k:end] += (weighted * u.Quantity(exposure).to_value(u.s))[:end - k]
+            arrived += packets
+        return arrived
+
+    return carry
 
 
 def _along_register(frame: np.ndarray, sequence: ReadoutSequence, power: int = 1,

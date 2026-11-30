@@ -37,8 +37,8 @@ from .radiometric import (
     spectral_psf_reach,  # noqa: F401
 )
 from .deprecated import apply_spectral_psf  # noqa: F401  (deprecated)
-from .readout import (FocalPlane_SWC, _along_columns, _along_register, _check_rate,
-                      _warn_of_a_partial_clear, expose, expose_serial_overscan)
+from .readout import (FocalPlane_SWC, _along_register, _check_rate, _column_transfer,
+                      _warn_of_a_partial_clear, expose_serial_overscan)
 from .sampling import (_REACH_IN_SIGMA, _carry_photon_wavelengths, light_onto_pixels,
                        points_onto_pixels)
 from .utils import angle_to_distance
@@ -455,8 +455,13 @@ def expose_with_wavelengths(rate: np.ndarray, wavelength: u.Quantity, exposure: 
         raise ValueError(f"A frame has two axes, rows and columns, not {rate.ndim}.")
     own = _per_pixel(wavelength, rate.shape)
     rms = own if rms_wavelength is None else _per_pixel(rms_wavelength, rate.shape)
+    if not sequence.shutter:
+        _warn_of_a_partial_clear(sequence, rate.shape[0], "smear")
+    # The photons and their energies cross the columns alike, so the transfer
+    # is worked out once for all three.
+    along_columns = _column_transfer(rate.shape[0], exposure, sequence)
     photons, mean, rms = _carry_photon_wavelengths(
-        lambda values: expose(values, exposure, sequence), rate, own, rms,
+        lambda values: _along_register(along_columns(values), sequence), rate, own, rms,
         _image_fill(own, sequence))
     return photons, mean * u.Angstrom, rms * u.Angstrom
 
@@ -502,8 +507,9 @@ def expose_with_serial_overscan_with_wavelengths(rate: np.ndarray, wavelength: u
         _warn_of_a_partial_clear(sequence, rate.shape[0], "smear")
     own = _per_pixel(wavelength, rate.shape)
     rms = own if rms_wavelength is None else _per_pixel(rms_wavelength, rate.shape)
+    along_columns = _column_transfer(rate.shape[0], exposure, sequence)
     parts = _carry_photon_wavelengths(
-        lambda values: _along_register(_along_columns(values, exposure, sequence), sequence,
+        lambda values: _along_register(along_columns(values), sequence,
                                        overscan=sequence.serial_overscan),
         rate, own, rms, (_image_fill(own, sequence), _serial_overscan_fill(own, sequence)))
     return tuple((photons, mean * u.Angstrom, rms * u.Angstrom)
