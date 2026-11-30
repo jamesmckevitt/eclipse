@@ -348,14 +348,14 @@ def reproject_ndcube_heliocentric_to_helioprojective(new_cube_spec, sim, det, nc
             f"scan, {(pitch_y * u.pix).to(u.arcsec):.3f} along the slit), so nothing "
             f"would be left after rebinning.")
 
-    crpix_spec = (nl_in + 1) / 2
     crpix_y = (ny_out + 1) / 2
     crpix_x = (nx_out + 1) / 2
 
+    # The wavelengths are not changed, so the spectral axis keeps the input's WCS.
     wcs_tgt = WCS(naxis=3)
     wcs_tgt.wcs.ctype = [wcs_hc.wcs.ctype[0], 'HPLN-TAN', 'HPLT-TAN']
     wcs_tgt.wcs.cunit = [wcs_hc.wcs.cunit[0], 'arcsec', 'arcsec']
-    wcs_tgt.wcs.crpix = [crpix_spec, crpix_x, crpix_y]
+    wcs_tgt.wcs.crpix = [wcs_hc.wcs.crpix[0], crpix_x, crpix_y]
     wcs_tgt.wcs.crval = [wcs_hc.wcs.crval[0], crval_x_hp, crval_y_hp]
     wcs_tgt.wcs.cdelt = [wcs_hc.wcs.cdelt[0],
                         pitch_x.to_value(u.arcsec),
