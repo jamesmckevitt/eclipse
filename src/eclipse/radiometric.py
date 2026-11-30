@@ -14,7 +14,7 @@ from . import resolution_budget
 from .config import _pair_energy
 from .pinhole_diffraction import (_pinholes_on, airy_peak_fraction_per_pixel,
                                   calculate_pinhole_diffraction_pattern)
-from .sampling import _carry_photon_wavelengths
+from .sampling import _REACH_IN_SIGMA, _carry_photon_wavelengths
 from .utils import _fwhm_to_sigma
 
 
@@ -578,21 +578,34 @@ def spectral_psf_fwhm(tel, det, slit_width: u.Quantity) -> float:
 
 
 def _reach(fwhm: float) -> int:
-    """Pixels a kernel six sigma wide reaches either side of its centre, at least three."""
+    """Pixels either side of the centre of a span six sigma wide, at least three."""
     n = max(7, int(np.ceil(6 * _fwhm_to_sigma(fwhm))))
     if n % 2 == 0:
         n += 1
     return n // 2
 
 
+def _kernel_reach(fwhm: float) -> int:
+    """
+    Pixels a Gaussian blur kernel reaches either side of its centre.
+
+    As far as the blurs of `sampling` reach, beyond which the Gaussian holds
+    less than 1e-30 of its weight, so the kernel keeps the Gaussian's
+    variance.
+    """
+    return int(np.ceil(_REACH_IN_SIGMA * _fwhm_to_sigma(fwhm)))
+
+
 def spectral_psf_reach(tel, det, slit_width: u.Quantity) -> int:
     """
-    Pixels the spectral PSF kernel reaches either side of its centre.
+    Pixels the spectral PSF is taken to reach either side of a line.
 
-    For either `spectral_psf`, the kernel spans six sigma of the Gaussian of
+    For either `spectral_psf`, six sigma of the Gaussian of
     :func:`spectral_psf_fwhm`, rounded up to an odd number of pixels, at
-    least seven. The convolution PSF is no wider, and the pixels left out
-    hold at most a few parts in ten thousand of it, for the narrowest slit.
+    least seven. The convolution PSF is no wider, and the pixels beyond hold
+    at most a few parts in ten thousand of it, for the narrowest slit.
+    Windows are widened by it (:func:`spectral_psf_margin`). The blur
+    kernels reach further, so that they keep the Gaussian's variance.
     """
     return _reach(spectral_psf_fwhm(tel, det, slit_width))
 
@@ -637,7 +650,7 @@ def _spectral_response(tel, det, slit_width: u.Quantity, spectral_psf: str) -> t
 
 def _spectral_kernel(tel, det, slit_width: u.Quantity, spectral_psf: str) -> np.ndarray:
     """
-    Spectral response at whole pixels out to :func:`spectral_psf_reach`.
+    Spectral response at whole pixels out to :func:`_kernel_reach`.
 
     With `spectral_psf="quadrature"` a Gaussian, not normalised. With
     `spectral_psf="convolution"` :func:`spectral_line_spread`, which sums to
@@ -646,7 +659,7 @@ def _spectral_kernel(tel, det, slit_width: u.Quantity, spectral_psf: str) -> np.
     if spectral_psf == "convolution":
         return spectral_line_spread(tel, det, slit_width)
     sigma, _ = _spectral_response(tel, det, slit_width, spectral_psf)
-    reach = spectral_psf_reach(tel, det, slit_width)
+    reach = _kernel_reach(spectral_psf_fwhm(tel, det, slit_width))
     offsets = np.arange(-reach, reach + 1)
     return np.exp(-0.5 * (offsets / sigma) ** 2)
 
@@ -679,7 +692,7 @@ def spectral_line_spread(tel, det, slit_width: u.Quantity) -> np.ndarray:
     # taken at pixel centres, over the same pixels as the Gaussian kernel.
     sigma, width = _spectral_response(tel, det, slit_width, "convolution")
     half = 0.5 * width
-    reach = spectral_psf_reach(tel, det, slit_width)
+    reach = _kernel_reach(spectral_psf_fwhm(tel, det, slit_width))
     x = np.arange(-reach, reach + 1)
     scale = np.sqrt(2.0) * sigma
     kernel = 0.5 * (erf((x + half) / scale) - erf((x - half) / scale))
@@ -733,7 +746,7 @@ def apply_focusing_optics_psf(
     """
     # A uniform scene is blurred in wavelength only, as "zero" would darken
     # its ends. Zero fill also darkens a raster's ends, though the Sun goes
-    # on past them: with the default SWC PSF, nine rows wide, the end row
+    # on past them. With the default SWC PSF, 3.2 rows FWHM, the end row
     # loses about a third, the next 13 per cent and the one after 3 per cent.
     if boundary not in ("replicate", "zero"):
         raise ValueError(
@@ -757,8 +770,9 @@ def apply_focusing_optics_psf(
 
     # The profile in wavelength, the last axis, depends on the slit.
     spectral_1d = _spectral_kernel(tel, det, sim.slit_width, sim.spectral_psf)
-    # Zero padding in wavelength loses no flux, as the wavelength grid extends
-    # several sigma past the line.
+    # Light blurred past the ends of the wavelength grid is lost, as it is when
+    # the light is laid onto the pixels, so windows are widened by
+    # spectral_psf_margin.
     psf_spectral = spectral_1d / spectral_1d.sum()
 
     if not convolve_spatial:
@@ -771,7 +785,8 @@ def apply_focusing_optics_psf(
     # slit, so the PSF is the Gaussian along the slit times the spectral
     # profile, applied one axis at a time.
     spatial_fwhm = spatial_psf_fwhm(tel, det)
-    rows = np.arange(-_reach(spatial_fwhm), _reach(spatial_fwhm) + 1)
+    reach = _kernel_reach(spatial_fwhm)
+    rows = np.arange(-reach, reach + 1)
     psf_spatial = np.exp(-0.5 * (rows / _fwhm_to_sigma(spatial_fwhm)) ** 2)
     psf_spatial /= psf_spatial.sum()
     # "replicate" repeats the end rows outward, "zero" takes zeros.

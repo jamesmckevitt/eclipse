@@ -22,7 +22,7 @@ from eclipse.data_processing import (_spectra_on_the_detector,
                                      create_uniform_intensity_cube, pad_spectral_axis)
 from eclipse.frame import _response, _row_bounds
 from eclipse.main import _validate_config_keys
-from eclipse.radiometric import (_spectral_kernel, _spectral_response,
+from eclipse.radiometric import (_kernel_reach, _spectral_kernel, _spectral_response,
                                  apply_focusing_optics_psf, slit_image_width,
                                  spectral_blur_fwhm, spectral_line_spread,
                                  spectral_optics_fwhm,
@@ -234,7 +234,9 @@ def test_a_widened_window_keeps_a_doppler_shifted_line():
 
     The 1.6 arcsec PSF spreads about a seventh of a line at +200 km/s, five
     pixels from the end, off that window. The widened window holds all of
-    it, and the existing pixels keep their wavelengths.
+    it but the Gaussian's far wing, a few parts in ten thousand, which is
+    also lost when the light is laid onto the pixels. The existing pixels
+    keep their wavelengths.
     """
     pixel = (DET.wvl_res * u.pixel).to(u.AA)
     shift = (200 * u.km / u.s / const.c * REST / pixel).to_value(u.dimensionless_unscaled)
@@ -251,7 +253,7 @@ def test_a_widened_window_keeps_a_doppler_shifted_line():
     cut = apply_focusing_optics_psf(cube, TEL, DET, sim, convolve_spatial=False)
     kept = apply_focusing_optics_psf(widened, TEL, DET, sim, convolve_spatial=False)
     assert cut.data.sum() < 0.9 * total
-    assert kept.data.sum() == pytest.approx(total, rel=1e-4)
+    assert kept.data.sum() == pytest.approx(total, rel=1e-3)
 
 
 def test_the_window_is_widened_only_along_wavelength():
@@ -362,7 +364,8 @@ def test_an_instrument_run_measures_the_width_each_slit_gives(tmp_path, monkeypa
 def test_a_widened_window_keeps_a_line_blurred_by_the_budget(jitter):
     """The reference slit's window widens with the budget and jitter.
 
-    A line at +200 km/s, five pixels from the end of the window, keeps its light.
+    A line at +200 km/s, five pixels from the end of the window, keeps its
+    light but for the Gaussian's far wing, a few parts in ten thousand.
     """
     pixel = (DET.wvl_res * u.pixel).to(u.AA)
     shift = (200 * u.km / u.s / const.c * REST / pixel).to_value(u.dimensionless_unscaled)
@@ -377,7 +380,7 @@ def test_a_widened_window_keeps_a_line_blurred_by_the_budget(jitter):
                          - spectral_psf_reach(TEL, DET, sim.slit_width))
     kept = apply_focusing_optics_psf(pad_spectral_axis(cube, margin), tel, DET, sim,
                                      convolve_spatial=False)
-    assert kept.data.sum() == pytest.approx(total, rel=1e-4)
+    assert kept.data.sum() == pytest.approx(total, rel=1e-3)
 
 
 @pytest.mark.parametrize("tel, det, spectral_psf", [
@@ -389,7 +392,7 @@ def test_the_spectral_response_is_the_slit_in_the_gaussian_or_convolved_with_it(
     slit = (1.0 if isinstance(det, Detector_EIS) else 0.4) * u.arcsec
     sigma, width = _spectral_response(tel, det, slit, spectral_psf)
     kernel = _spectral_kernel(tel, det, slit, spectral_psf)
-    reach = spectral_psf_reach(tel, det, slit)
+    reach = _kernel_reach(spectral_psf_fwhm(tel, det, slit))
     if spectral_psf == "quadrature":
         assert sigma == _fwhm_to_sigma(spectral_psf_fwhm(tel, det, slit)) and width == 0.0
         np.testing.assert_array_equal(
@@ -426,6 +429,20 @@ def test_a_cube_on_the_pixels_is_blurred_with_the_shared_kernel(spectral_psf, co
     centre = N_WAVE // 2
     np.testing.assert_allclose(profile[centre - half:centre + half + 1], kernel / kernel.sum(),
                                rtol=1e-12, atol=1e-15)
+
+
+@pytest.mark.parametrize("slit", SLITS)
+@pytest.mark.parametrize("spectral_psf", ["quadrature", "convolution"])
+def test_a_cube_on_the_pixels_is_widened_by_the_whole_variance_of_the_psf(spectral_psf, slit):
+    """Variances add under convolution, so a line one pixel wide takes the PSF's.
+
+    That is the Gaussian's variance, plus the slit image's for
+    `"convolution"`. A kernel cut at three sigma falls 1 per cent short for
+    the 0.2 arcsec slit.
+    """
+    sigma, width = _spectral_response(TEL, DET, slit * u.arcsec, spectral_psf)
+    assert _variance(_profile(slit, spectral_psf)) == pytest.approx(
+        sigma**2 + width**2 / 12, rel=1e-6)
 
 
 @pytest.mark.parametrize("spectral_psf", ["quadrature", "convolution"])

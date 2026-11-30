@@ -22,7 +22,7 @@ from scipy.signal import convolve2d
 from tqdm import tqdm
 
 from .atmosphere import AXES, Atmosphere
-from .radiometric import _spectral_kernel
+from .radiometric import _spectral_kernel, spectral_psf_reach
 from .utils import _warn_outside, angle_to_distance, require_downsample_divides
 
 if TYPE_CHECKING:
@@ -88,9 +88,10 @@ def apply_spectral_psf(rows: u.Quantity, telescope, det, slit_width: u.Quantity,
     kernel = _spectral_kernel(telescope, det, slit_width, spectral_psf)
     kernel = kernel / kernel.sum()
     half = kernel.size // 2
-    if margin and margin < half:
+    reach = spectral_psf_reach(telescope, det, slit_width)
+    if margin and margin < reach:
         raise ValueError(
-            f"A margin of {margin} rows is less than the {half} the spectral "
+            f"A margin of {margin} rows is less than the {reach} the spectral "
             f"response reaches, so the edge rows would miss light."
         )
     unit = rows.unit if hasattr(rows, "unit") else 1

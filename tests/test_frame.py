@@ -189,13 +189,9 @@ def test_the_spectral_psf_conserves_flux_and_widens_a_line():
     fwhm = spectral_psf_fwhm(telescope, det, slit)
     assert fwhm == pytest.approx(3.35, abs=0.01)
     # Convolution adds variances, so the line's variance grows by that of the
-    # response: the Gaussian sampled at whole rows out to its reach.
-    reach = spectral_psf_reach(telescope, det, slit)
-    offsets = np.arange(-reach, reach + 1)
-    kernel = np.exp(-0.5 * (offsets / _fwhm_to_sigma(fwhm)) ** 2)
-    kernel /= kernel.sum()
+    # Gaussian.
     widening = row_variance(blurred.value) - row_variance(rows.value)
-    assert widening == pytest.approx(np.sum(offsets**2 * kernel), rel=0.01)
+    assert widening == pytest.approx(_fwhm_to_sigma(fwhm) ** 2, rel=1e-6)
 
 
 @pytest.mark.parametrize("spectral_psf", ["quadrature", "convolution"])
