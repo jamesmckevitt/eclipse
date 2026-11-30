@@ -555,3 +555,43 @@ def test_a_partial_synthesis_keeps_its_ending_and_is_hidden(tmp_path):
     assert partial.name.startswith(".job.h5.") and partial.suffix == ".h5"
     # As a series pattern is expanded.
     assert glob.glob(str(tmp_path / "*.h5")) == []
+
+
+def test_a_frame_has_the_psf_off_unless_the_run_file_turns_it_on(tmp_path, monkeypatch):
+    from eclipse import full_frame
+
+    monkeypatch.chdir(tmp_path)
+    with h5py.File(tmp_path / "syn.h5", "w"):
+        pass
+    taken = {}
+    monkeypatch.setattr(full_frame, "full_ccd_frame",
+                        lambda *args, **kwargs: taken.update(kwargs=kwargs))
+    monkeypatch.setattr(full_frame, "write_full_frame", lambda frame, path: path)
+    job = {"synthesis_file": "syn.h5", "simulation": {"expos": "20 s"},
+           "frame": {"slit_position": "0 arcsec"}}
+    eclipse.make_frame(job, name="job")
+    # The defaults of the observation in the same file.
+    assert taken["kwargs"]["psf"] is False
+    eclipse.make_frame(job, name="job", settings=["simulation.psf=true"])
+    assert taken["kwargs"]["psf"] is True
+    del job["simulation"]
+    eclipse.make_frame(job, name="job")
+    assert taken["kwargs"]["exposure"] == 1 * u.s
+
+
+def test_making_a_frame_checks_the_keys_of_the_whole_run_file(tmp_path, monkeypatch):
+    from eclipse import full_frame
+
+    monkeypatch.chdir(tmp_path)
+    with h5py.File(tmp_path / "syn.h5", "w"):
+        pass
+    taken = {}
+    monkeypatch.setattr(full_frame, "full_ccd_frame",
+                        lambda *args, **kwargs: taken.update(kwargs=kwargs))
+    monkeypatch.setattr(full_frame, "write_full_frame", lambda frame, path: path)
+    job = {"synthesis_file": "syn.h5", "simulation": {"expos": "20 s", "pfs": True},
+           "frame": {"slit_position": "0 arcsec"}}
+    with pytest.raises(ValueError, match="pfs"):
+        eclipse.make_frame(job, name="job")
+    assert taken == {}
+
