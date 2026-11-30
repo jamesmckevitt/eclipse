@@ -15,7 +15,7 @@ from .config import _pair_energy
 from .pinhole_diffraction import (_pinholes_on, airy_peak_fraction_per_pixel,
                                   calculate_pinhole_diffraction_pattern)
 from .sampling import _carry_photon_wavelengths
-from .utils import wl_to_vel, vel_to_wl, debug_break, _fwhm_to_sigma
+from .utils import _fwhm_to_sigma
 
 
 def _poisson_inverse_transform(mean_counts, size=None) -> np.ndarray:

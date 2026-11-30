@@ -19,7 +19,6 @@ import astropy.units as u
 import astropy.constants as const
 import joblib
 from scipy import sparse
-from tqdm import tqdm
 
 
 # Set from the command line or configuration

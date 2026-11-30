@@ -23,8 +23,8 @@ import psutil
 from astropy.wcs import WCS
 from ndcube import NDCube
 
-from .atmosphere import (Atmosphere, electron_density_from_protons, read_atmosphere,
-                         read_edges, read_time, require_mass_per_electron)
+from .atmosphere import (electron_density_from_protons, read_atmosphere, read_edges, read_time,
+                         require_mass_per_electron)
 from .data_processing import sum_line_cubes
 from .synthesis import (
     _LOGT_MAX,

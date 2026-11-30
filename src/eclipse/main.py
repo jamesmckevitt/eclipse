@@ -9,10 +9,7 @@ import sys
 import warnings
 from itertools import product as itertools_product
 from pathlib import Path
-import yaml
 import astropy.units as u
-import gzip
-import h5py
 
 from .config import AluminiumFilter, Detector_SWC, Detector_EIS, Telescope_EUVST, Telescope_EIS, Simulation, check_pinhole_lists, _load_throughput_table
 from .config import _FOCAL_PLANE_SETTINGS, _old_names_used, _same_setting
@@ -31,9 +28,9 @@ from .pinhole_diffraction import _pinholes_on
 from .radiometric import (across_slit_fwhm, spectral_optics_fwhm, spectral_psf_fwhm,
                           spectral_psf_margin)
 from .utils import (
-    parse_yaml_input, ensure_list, set_debug_mode, debug_break, debug_on_error,
+    parse_yaml_input, ensure_list, set_debug_mode, debug_on_error,
     deduplicate_list, get_git_commit_id, _get_software_version,
-    _parse_section, _params_to_key, _extract_config_params, _SECTION_LIST_FIELDS,
+    _parse_section, _params_to_key, _extract_config_params,
     rebin_slit_offchip, check_config_keys, load_yaml_config,
 )
 import dataclasses

@@ -8,10 +8,9 @@ detector in the pinhole's Airy pattern.
 from __future__ import annotations
 import numpy as np
 import astropy.units as u
-import astropy.constants as const
 from scipy.special import j1
 from ndcube import NDCube
-from typing import List, Tuple
+from typing import Tuple
 
 
 def airy_disk_pattern(r: np.ndarray, wavelength: u.Quantity, pinhole_diameter: u.Quantity, 

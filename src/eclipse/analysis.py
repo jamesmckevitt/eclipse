@@ -9,7 +9,7 @@ import astropy.units as u
 import astropy.constants as const
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Tuple, Any
+from typing import Dict, List, Any
 from ndcube import NDCube
 from tqdm import tqdm
 
