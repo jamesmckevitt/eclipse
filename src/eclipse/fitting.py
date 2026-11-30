@@ -476,7 +476,7 @@ def _guess_params(wv: np.ndarray, prof: np.ndarray) -> list:
 
 def _single_fit_scales(wv: np.ndarray, prof: np.ndarray) -> tuple[float, float, float]:
     """
-    Wavelength offset, wavelength step and signal scale for a single-Gaussian fit.
+    Wavelength offset, wavelength step and signal scale for a single-Gaussian or mpfit blend fit.
 
     In cgs, a line's peak can be 1e13 and its centre 2e-6 cm, thousands of
     widths from zero. The optimiser's convergence tests are then set by the
@@ -501,10 +501,18 @@ def _single_fit_scales(wv: np.ndarray, prof: np.ndarray) -> tuple[float, float, 
 
 
 def _single_fit_back(params, offset: float, step: float, scale: float) -> np.ndarray:
-    """Parameters in the units of :func:`_single_fit_scales`, converted to the spectrum's."""
-    params = np.asarray(params, dtype=float)
-    return np.array([params[0] * scale, params[1] * step + offset,
-                     params[2] * step, params[3] * scale])
+    """
+    Parameters in the units of :func:`_single_fit_scales`, converted to the spectrum's.
+
+    `params` is `[peak0, centre0, sigma0, peak1, ..., background]` for any
+    number of Gaussians, so every third value from the first is a peak or
+    the background.
+    """
+    params = np.array(params, dtype=float)
+    params[0::3] *= scale
+    params[1::3] = params[1::3] * step + offset
+    params[2::3] *= step
+    return params
 
 
 def _fit_one_mpfit(wv: np.ndarray, prof: np.ndarray,
@@ -884,18 +892,24 @@ def _fit_one_scipy_multi(wv_cm: np.ndarray, prof: np.ndarray,
 #  Multi-component helpers, mpfit back end
 # ---------------------------------------------------------------------------
 
-def _build_parinfo(fit_config: FitConfig,
+def _build_parinfo(fit_config: FitConfig, offset: float, step: float,
                    ratio_params: dict | None = None) -> list[dict]:
     """Build the mpfit `parinfo` list of limits and ties from a FitConfig.
 
     The full parameter vector is
-    `[peak0, centre0, sigma0, peak1, centre1, sigma1, ..., background]`.
-    The starting values are set for each spectrum by :func:`_fit_one_multi`.
+    `[peak0, centre0, sigma0, peak1, centre1, sigma1, ..., background]`,
+    with wavelengths in pixels as from :func:`_single_fit_scales`, so a
+    wavelength w is `(w - offset) / step`. The starting values are set for
+    each spectrum by :func:`_fit_one_multi`.
 
     Parameters
     ----------
     fit_config : FitConfig
         Multi-component configuration, with ties and constraints.
+    offset : float
+        Wavelength in cm at zero pixels.
+    step : float
+        Wavelength step in cm of one pixel.
     ratio_params : dict, optional
         `{child_full_amp_idx: parent_full_amp_idx}` for amplitudes fitted as
         a ratio in [0, 1] of their parent's.
@@ -927,14 +941,18 @@ def _build_parinfo(fit_config: FitConfig,
         if comp.tie_center is not None:
             src = _tie_root(fit_config, "tie_center", i)
             # Ratio of rest wavelengths, so every tied component has the same
-            # velocity; see _build_scipy_multi.
-            factor = float(comp.wavelength.to(u.cm).value
-                           / fit_config.components[src].wavelength.to(u.cm).value)
+            # velocity; see _build_scipy_multi. In pixels counted from
+            # `offset`, a centre p of the other component gives
+            # p * factor + (factor - 1) * offset / step.
+            rest = float(comp.wavelength.to_value(u.cm))
+            src_rest = float(fit_config.components[src].wavelength.to_value(u.cm))
+            factor = rest / src_rest
+            shift = (rest - src_rest) / src_rest * offset / step
             # mpfit's tie expression refers to the parameter array p.
-            centre_info["tied"] = f"p[{3 * src + 1}] * {factor!r}"
+            centre_info["tied"] = f"p[{3 * src + 1}] * {factor!r} + {shift!r}"
         elif (centre_limits := comp.centre_limits()) is not None:
             centre_info["limited"] = [1, 1]
-            centre_info["limits"] = list(centre_limits)
+            centre_info["limits"] = [(limit - offset) / step for limit in centre_limits]
         parinfo.append(centre_info)
 
         # Sigma
@@ -942,7 +960,7 @@ def _build_parinfo(fit_config: FitConfig,
         sigma_info: dict = {"limited": [1, 0], "limits": [1e-30, 0.0]}
         if (sigma_limits := comp.sigma_limits()) is not None:
             sigma_info["limited"] = [1, 1]
-            sigma_info["limits"] = list(sigma_limits)
+            sigma_info["limits"] = [limit / step for limit in sigma_limits]
         if comp.tie_width is not None:
             src = _tie_root(fit_config, "tie_width", i)
             sigma_info["tied"] = f"p[{3 * src + 2}]"
@@ -1139,7 +1157,6 @@ def _mpfit_residuals(p, fjac=None, x=None, y=None, n_components=1,
 
 def _fit_one_multi(wv: np.ndarray, prof: np.ndarray,
                    fit_config: FitConfig,
-                   parinfo_template: list[dict],
                    ratio_params: dict | None = None,
                    pixel: float | None = None,
                    sigma: np.ndarray | None = None,
@@ -1152,19 +1169,30 @@ def _fit_one_multi(wv: np.ndarray, prof: np.ndarray,
     their Poisson likelihood (:func:`_poisson_residuals`), with every
     amplitude and the background held at zero or above so the model is too.
 
+    The fit uses wavelengths in pixels and the signal over its largest
+    value, as the single-Gaussian fits do (:func:`_single_fit_scales`). In
+    cgs, the columns of the Jacobian of a spectrum of 1e6 or more span over
+    1e15. mpfit's rank test then takes the amplitudes' columns as zero, and
+    the fit stops several km/s from the best fit while reporting success.
+
     Returns the full parameter vector (length `3*N + 1`), with ratios
     converted back to absolute amplitudes, and whether the fit succeeded;
     see :func:`_mpfit_succeeded`.
     """
-    p0 = _guess_multi_params(wv, prof, fit_config, poisson)
-    p0_orig = p0.copy()
+    p0_orig = _guess_multi_params(wv, prof, fit_config, poisson)
+    offset, step, scale = _single_fit_scales(wv, prof)
+    if poisson:
+        # Leave counts unscaled, as their likelihood depends on their values.
+        scale = 1.0
+    p0 = p0_orig.copy()
+    p0[0::3] /= scale
+    p0[1::3] = (p0[1::3] - offset) / step
+    p0[2::3] /= step
 
     # This spectrum's initial guesses
-    parinfo = []
-    for i, pi in enumerate(parinfo_template):
-        d = dict(pi)
-        d["value"] = p0[i]
-        parinfo.append(d)
+    parinfo = _build_parinfo(fit_config, offset, step, ratio_params)
+    for i, info in enumerate(parinfo):
+        info["value"] = p0[i]
 
     # Amplitudes held below another's start as ratios. Use the original
     # guesses, as a parent may already have been converted.
@@ -1181,8 +1209,12 @@ def _fit_one_multi(wv: np.ndarray, prof: np.ndarray,
             p0[index] = max(p0[index], 0.0)
             parinfo[index].update({"value": p0[index], "limited": [1, 0], "limits": [0.0, 0.0]})
 
-    functkw = {"x": wv, "y": prof, "n_components": fit_config.n_components,
-               "ratio_params": ratio_params, "pixel": pixel, "err": sigma,
+    functkw = {"x": (np.asarray(wv, dtype=float) - offset) / step,
+               "y": np.asarray(prof, dtype=float) / scale,
+               "n_components": fit_config.n_components,
+               "ratio_params": ratio_params,
+               "pixel": None if pixel is None else pixel / step,
+               "err": None if sigma is None else np.asarray(sigma, dtype=float) / scale,
                "poisson": poisson}
 
     try:
@@ -1195,6 +1227,7 @@ def _fit_one_multi(wv: np.ndarray, prof: np.ndarray,
             if ratio_params:
                 for child_idx, parent_idx in _in_dependency_order(ratio_params):
                     out[child_idx] = out[parent_idx] * result.params[child_idx]
+            out = _single_fit_back(out, offset, step, scale)
             return out, _mpfit_succeeded(result.status, out)
     except Exception:
         pass
@@ -1439,11 +1472,9 @@ def fit_cube_gauss(signal_cube: NDCube, n_jobs: int = -1,
                     ratio_params[3 * j] = 3 * i
             ratio_params = ratio_params or None
 
-            parinfo_template = _build_parinfo(fit_config, ratio_params)
-
             def _fit(wave, prof, sigma):
-                return _fit_one_multi(wave, prof, fit_config, parinfo_template, ratio_params,
-                                      pixel, sigma, poisson)
+                return _fit_one_multi(wave, prof, fit_config, ratio_params, pixel, sigma,
+                                      poisson)
 
         def _start(wave, prof):
             return _guess_multi_params(wave, prof, fit_config, poisson)
