@@ -56,6 +56,12 @@ _SYNTHESIS_KEYS = {"lines", "abundance", "vel_res", "vel_lim", "crop_y", "crop_z
                    "goft_temperature_chunk"}
 _RASTER_KEYS = {"start", "steps", "step", "repeats", "cadence", "centre", "direction"}
 
+# Simulation settings a run sets to the dataclass default when the config
+# leaves them out, so every combination has them.
+_SIM_DEFAULTED = ("slit_width", "expos", "vis_sl", "psf", "psf_boundary", "spectral_psf",
+                  "slit_mask", "focal_plane_dispersion", "noise", "readout_dark_current",
+                  "enable_pinholes")
+
 # Under MPI, a copy of a non-root rank's original stderr, taken before its
 # output is silenced.
 _STARTING_STDERR = None
@@ -960,29 +966,15 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         print(f"Off-chip slit binning values: {offchip_bin_slits} "
               f"(ground-based, all noise per pixel before summation)")
 
-    # Apply defaults for required params not specified anywhere
-    _sim_defaults = {
-        "slit_width": 0.2 * u.arcsec,
-        "expos": 1.0 * u.s,
-        "vis_sl": 0.0 * u.photon / (u.s * u.cm**2),
-        "psf": False,
-        "psf_boundary": "replicate",
-        "spectral_psf": "quadrature",
-        "slit_mask": False,
-        "focal_plane_dispersion": False,
-        "noise": True,
-        "readout_dark_current": True,
-        "enable_pinholes": False,
-    }
-    _det_defaults = {
-        "ccd_temperature": -60 * u.Celsius,
-    }
-    for attr, default in _sim_defaults.items():
+    # Settings not given anywhere take the dataclasses' defaults.
+    sim_defaults = {f.name: f.default for f in dataclasses.fields(Simulation)}
+    for attr in _SIM_DEFAULTED:
         if attr not in sim_fixed and attr not in sim_sweep:
-            sim_fixed[attr] = default
-    for attr, default in _det_defaults.items():
-        if attr not in det_fixed and attr not in det_sweep:
-            det_fixed[attr] = default
+            sim_fixed[attr] = sim_defaults[attr]
+    det_class = Detector_EIS if instrument == "EIS" else Detector_SWC
+    det_defaults = {f.name: f.default for f in dataclasses.fields(det_class)}
+    if "ccd_temperature" not in det_fixed and "ccd_temperature" not in det_sweep:
+        det_fixed["ccd_temperature"] = det_defaults["ccd_temperature"]
 
     def _swept(*attrs):
         """List of values for each simulation attribute in `attrs`: swept, or the fixed one."""
@@ -1201,21 +1193,21 @@ def run_config(config: dict, name: str, *, source: str | None = None,
             tel = Telescope_EIS(**tel_kwargs) if tel_kwargs else Telescope_EIS()
             det = Detector_EIS(**all_det) if all_det else Detector_EIS()
 
-        enable = all_sim.get("enable_pinholes", False)
+        enable = all_sim["enable_pinholes"]
         sim = Simulation(
             expos=all_sim["expos"],
             n_iter=n_iter,
             slit_width=all_sim["slit_width"],
             ncpu=ncpu,
             instrument=instrument,
-            vis_sl=all_sim.get("vis_sl", 0.0 * u.photon / (u.s * u.cm**2)),
-            psf=all_sim.get("psf", False),
-            psf_boundary=all_sim.get("psf_boundary", "replicate"),
-            spectral_psf=all_sim.get("spectral_psf", "quadrature"),
-            slit_mask=all_sim.get("slit_mask", False),
-            focal_plane_dispersion=all_sim.get("focal_plane_dispersion", False),
-            noise=all_sim.get("noise", True),
-            readout_dark_current=all_sim.get("readout_dark_current", True),
+            vis_sl=all_sim["vis_sl"],
+            psf=all_sim["psf"],
+            psf_boundary=all_sim["psf_boundary"],
+            spectral_psf=all_sim["spectral_psf"],
+            slit_mask=all_sim["slit_mask"],
+            focal_plane_dispersion=all_sim["focal_plane_dispersion"],
+            noise=all_sim["noise"],
+            readout_dark_current=all_sim["readout_dark_current"],
             enable_pinholes=enable,
             pinhole_sizes=pinhole_sizes if enable else [],
             pinhole_positions=pinhole_positions if enable else [],
