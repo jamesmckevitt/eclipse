@@ -88,3 +88,15 @@ def test_a_line_at_rest_is_fitted_at_rest_through_the_instrument(n_fine, parity)
     centre = fit[..., 1] * units[1]
     velocity = ((centre - REST) / REST * const.c).to_value(u.km / u.s)
     assert velocity == pytest.approx(0.0, abs=0.5)
+
+
+@pytest.mark.parametrize("start", [170.0, 192.0, 185.21])
+@pytest.mark.parametrize("n", [403, 404, 445, 2664])
+def test_the_detector_grid_has_the_same_pixels_in_any_unit(start, n):
+    """A span of whole pixels rounds differently in Angstrom and in cm."""
+    from eclipse.data_processing import _spectral_grid
+    angstrom = start + 0.0169 * np.arange(n)
+    in_angstrom = _spectral_grid(angstrom, 0.0169)
+    in_cm = _spectral_grid(angstrom * 1e-8, 0.0169e-8)
+    assert in_cm.size == in_angstrom.size == n
+    np.testing.assert_allclose(in_cm, in_angstrom * 1e-8, rtol=1e-12)
