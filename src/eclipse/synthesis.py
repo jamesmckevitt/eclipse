@@ -21,8 +21,8 @@ from .utils import (element_data, proton_electron_ratio_once, require_uniform_gr
                     OBSERVER_SIDE, VELOCITY_CONVENTION)
 from .synthesis_file import (SpectralLine, Synthesis, _pixel_edges, _to_length, write_line_cubes,
                              write_synthesis)
-from .emission_measure import (EmissionMeasure, is_emission_measure_file,
-                               read_emission_measure, read_emission_measure_layout)
+from .emission_measure import (EmissionMeasure, _read_emission_measure, is_emission_measure_file,
+                               read_emission_measure_layout)
 from .band import (BAND_STEP, BandLines, IonLines, band_lines_for, band_spectra,
                    band_wavelengths, same_temperatures)
 from .projection import PROJECTIONS, CurvedSkyView, SkyView, disk_geometry
@@ -1662,7 +1662,7 @@ def _synthesise_emission_measure(args, precision: type, band, band_grid, band_st
         columns = image_columns_between(_to_length(layout["x_edges"]), args.image_x)
         print(f"  Image columns {columns.start} to {columns.stop - 1} of "
               f"{layout['x_edges'].size - 1} kept")
-    measure = read_emission_measure(args.emission_measure, columns=columns)
+    measure = _read_emission_measure(Path(args.emission_measure), layout, columns)
     logT_grid = np.log10(measure.temperature.to_value(u.K))
     em_tv = measure.emission_measure.to_value(u.cm**-5).astype(float)
     if measure.velocity is None:
