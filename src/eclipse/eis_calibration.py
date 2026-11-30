@@ -36,6 +36,7 @@ import warnings
 from functools import lru_cache
 from importlib.resources import as_file, files
 
+import astropy.units as u
 import numpy as np
 from astropy.time import Time
 from scipy.interpolate import CubicSpline
@@ -505,8 +506,9 @@ def effective_area(wavelengths_aa, date=None, method="ground") -> np.ndarray:
 
     Parameters
     ----------
-    wavelengths_aa : array_like
-        Wavelengths in Angstrom, in either or both EIS bands.
+    wavelengths_aa : array_like or u.Quantity
+        Wavelengths in Angstrom, or a Quantity of wavelength in any unit, in
+        either or both EIS bands.
     date : str or datetime or astropy.time.Time, optional
         Observation date, needed by every calibration but `"ground"`.
     method : str, optional
@@ -533,6 +535,8 @@ def effective_area(wavelengths_aa, date=None, method="ground") -> np.ndarray:
     else:
         date_str = normalise_date(date)
 
+    if isinstance(wavelengths_aa, u.Quantity):
+        wavelengths_aa = wavelengths_aa.to_value(u.AA)
     wavelengths = np.atleast_1d(np.asarray(wavelengths_aa, dtype=np.float64))
     out = np.full(wavelengths.shape, np.nan, dtype=np.float64)
 
