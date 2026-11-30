@@ -11,6 +11,7 @@ slit position.
 
 from __future__ import annotations
 
+import os
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -430,25 +431,73 @@ STRIP_BYTES = 2**30
 COLUMN_CACHE_SHARE = 0.25
 
 
+def _cgroup_memory_limit(proc_cgroup: str = "/proc/self/cgroup",
+                         root: str = "/sys/fs/cgroup") -> Optional[int]:
+    """
+    Smallest memory limit of this process's cgroup and those above it, or None.
+
+    A job's limit is on its own cgroup, named in `proc_cgroup`, not on the
+    root, which a scheduler such as Slurm leaves unlimited. Both cgroup v2
+    (`memory.max`) and v1 (`memory.limit_in_bytes` under the memory
+    controller) are read, walking from the process's cgroup up to `root`.
+    """
+    try:
+        lines = Path(proc_cgroup).read_text().splitlines()
+    except OSError:
+        return None
+    limits = []
+    for line in lines:
+        parts = line.split(":", 2)
+        if len(parts) != 3:
+            continue
+        _, controllers, path = parts
+        if controllers == "":
+            base, name = Path(root), "memory.max"
+        elif "memory" in controllers.split(","):
+            base, name = Path(root) / "memory", "memory.limit_in_bytes"
+        else:
+            continue
+        # A cgroup namespace can show a path above its own root, such as
+        # /../.., where there is nothing to read.
+        directory = Path(os.path.normpath(base / path.lstrip("/")))
+        if directory != base and base not in directory.parents:
+            continue
+        while True:
+            try:
+                value = (directory / name).read_text().strip()
+            except OSError:
+                value = ""
+            if value.isdigit():
+                limits.append(int(value))
+            if directory == base:
+                break
+            directory = directory.parent
+    return min(limits) if limits else None
+
+
 def _memory_for_this_process() -> int:
     """
     Bytes of memory this process may use.
 
     The machine's memory, or the job's limit if lower, shared between the
-    MPI ranks.
+    MPI ranks. The job's limit is that of its cgroup, as Slurm sets, or the
+    limit on the process's address space, as SGE sets for a memory request.
     """
     from .utils import _get_mpi_info
 
     memory = psutil.virtual_memory().total
-    # Job memory limit, from cgroup v2 or v1.
-    for limit in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
-        try:
-            value = Path(limit).read_text().strip()
-        except OSError:
-            continue
-        if value.isdigit():
-            memory = min(memory, int(value))
-            break
+    cgroup = _cgroup_memory_limit()
+    if cgroup is not None:
+        memory = min(memory, cgroup)
+    try:
+        import resource
+    except ImportError:
+        # Windows has no limit on the address space to read.
+        resource = None
+    if resource is not None:
+        address_space = resource.getrlimit(resource.RLIMIT_AS)[0]
+        if address_space != resource.RLIM_INFINITY:
+            memory = min(memory, address_space)
     return memory // max(1, _get_mpi_info()[2])
 
 
