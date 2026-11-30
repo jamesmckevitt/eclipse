@@ -546,6 +546,13 @@ def _interp_tr(wavelength_nm, wl_tab: np.ndarray, tr_tab: np.ndarray) -> float |
     return float(out) if np.ndim(out) == 0 else out
 
 
+def _table_value(table, wavelength: u.Quantity) -> float | np.ndarray:
+    """Value of the throughput `table` at `wavelength`, NaN outside its wavelengths."""
+    wavelength_nm = wavelength.to_value(u.nm)
+    wl_tab, values = _load_throughput_table(table)
+    return _interp_tr(wavelength_nm, wl_tab, values)
+
+
 def check_pinhole_lists(sizes: list, positions: list, spectral: list) -> tuple[list, list]:
     """
     Check the paired pinhole lists and return the positions as floats.
@@ -1306,9 +1313,7 @@ class Telescope_EUVST:
             Reflectance, one value or one per wavelength. NaN outside the
             table's wavelengths.
         """
-        wl_nm = wl0.to_value(u.nm)
-        wl_pm, eff_pm = _load_throughput_table(self.pm_table)
-        return _interp_tr(wl_nm, wl_pm, eff_pm)
+        return _table_value(self.pm_table, wl0)
 
     def grating_efficiency(self, wl0: u.Quantity) -> float | np.ndarray:
         """
@@ -1325,9 +1330,7 @@ class Telescope_EUVST:
             Efficiency, one value or one per wavelength. NaN outside the
             table's wavelengths.
         """
-        wl_nm = wl0.to_value(u.nm)
-        wl_grat, eff_grat = _load_throughput_table(self.grating_table)
-        return _interp_tr(wl_nm, wl_grat, eff_grat)
+        return _table_value(self.grating_table, wl0)
 
     def microroughness_efficiency(self, wl0: u.Quantity) -> float | np.ndarray:
         """
