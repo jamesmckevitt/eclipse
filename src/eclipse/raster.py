@@ -23,8 +23,8 @@ import psutil
 from astropy.wcs import WCS
 from ndcube import NDCube
 
-from .atmosphere import (electron_density_from_protons, read_atmosphere, read_edges, read_time,
-                         require_mass_per_electron)
+from .atmosphere import (_edge_tolerance, electron_density_from_protons, read_atmosphere,
+                         read_edges, read_time, require_mass_per_electron)
 from .data_processing import sum_line_cubes
 from .synthesis import (
     _LOGT_MAX,
@@ -564,8 +564,8 @@ class _SlitRaster:
         high = position.to_value(u.Mm) + width / 2
         # Keep rounding at a slit edge on a cell boundary from pulling in the
         # next cell or reaching past the box. A column counts only when more
-        # than a millionth of a cell is under the slit.
-        tolerance = 1e-6 * np.diff(edges).min()
+        # of it than rounding is under the slit.
+        tolerance = _edge_tolerance(edges, self.series.x_edges.dtype)
         if low < edges[0] - tolerance or high > edges[-1] + tolerance:
             where = (f"{edges[0] - low:.3g} Mm below it" if low < edges[0] - tolerance
                      else f"{high - edges[-1]:.3g} Mm beyond it")
