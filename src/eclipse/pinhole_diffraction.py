@@ -250,7 +250,7 @@ def apply_euv_pinhole_diffraction(
     NDCube
         Photons in each pixel, including the pinholes' light.
     """
-    if not (sim.enable_pinholes and len(sim.pinhole_sizes) > 0):
+    if not _pinholes_on(sim):
         return photon_counts
     
     data_shape = photon_counts.data.shape  # (n_slit, n_scan, n_spectral)

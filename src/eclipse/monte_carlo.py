@@ -384,7 +384,7 @@ def _simulate_once(I_cube: NDCube, t_exp: u.Quantity, det, tel, sim, *,
                                               noise=noise)
 
     # Visible light through the pinholes.
-    if sim.enable_pinholes and len(sim.pinhole_sizes) > 0:
+    if _pinholes_on(sim):
         electrons_pinholes = add_pinhole_visible_light(electrons_stray, t_exp,
                                                        det, sim, tel, noise=noise)
     else:

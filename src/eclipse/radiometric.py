@@ -13,6 +13,8 @@ from scipy.special import erf
 from scipy.stats import binom, poisson
 from . import resolution_budget
 from .config import _pair_energy
+from .pinhole_diffraction import (_pinholes_on, airy_peak_fraction_per_pixel,
+                                  calculate_pinhole_diffraction_pattern)
 from .sampling import _carry_photon_wavelengths
 from .utils import wl_to_vel, vel_to_wl, debug_break, _fwhm_to_sigma
 
@@ -1196,13 +1198,9 @@ def add_pinhole_visible_light(electrons: NDCube, t_exp: u.Quantity, det, sim, te
         Electrons in each pixel with the pinholes' light added, in electron
         per pixel.
     """
-    if not (sim.enable_pinholes and len(sim.pinhole_sizes) > 0):
+    if not _pinholes_on(sim):
         return electrons
-    
-    # Import here to avoid circular imports.
-    from .pinhole_diffraction import (
-        airy_peak_fraction_per_pixel, calculate_pinhole_diffraction_pattern)
-    
+
     data_shape = electrons.data.shape  # (n_slit, n_scan, n_spectral)
     
     visible_wavelength = sim.pinhole_visible_wavelength
