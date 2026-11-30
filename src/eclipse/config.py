@@ -55,6 +55,10 @@ MEASURED_SLIT_IMAGE_TILT = (0.991, 0.605)
 # Field angle the offsets are quoted at.
 TILT_REFERENCE_ANGLE = 140.0 * u.arcsec
 
+# Widths of the four SW slits, in arcsec, in the order of
+# `Telescope_EUVST.fiducial_lengths`.
+_SWC_SLIT_WIDTHS = (0.2, 0.4, 0.8, 1.6)
+
 
 def _material_value(det, name: str):
     """Detector setting `name`, or the material's if it is None or missing."""
@@ -1281,12 +1285,11 @@ class Telescope_EUVST:
             `(n, 2)` start and end of each open stretch, along the slit from
             its centre, in increasing order.
         """
-        widths = [0.2, 0.4, 0.8, 1.6]
         width = u.Quantity(slit_width).to_value(u.arcsec)
-        if width not in widths:
+        if width not in _SWC_SLIT_WIDTHS:
             raise ValueError(f"The fiducials are known for the 0.2, 0.4, 0.8 and 1.6 arcsec "
                              f"slits, not {slit_width}.")
-        length = self.fiducial_lengths[widths.index(width)].to_value(u.arcsec)
+        length = self.fiducial_lengths[_SWC_SLIT_WIDTHS.index(width)].to_value(u.arcsec)
         centres = np.sort([c.to_value(u.arcsec) for c in self.fiducial_centres])
         half = self.slit_length.to_value(u.arcsec) / 2
         edges = np.concatenate([[-half], np.ravel(np.column_stack(
@@ -1663,7 +1666,7 @@ class Simulation:
         # EIS also has 40 and 266 arcsec slots, which ECLIPSE does not model.
         allowed_slits = {
             "EIS": [1, 2],
-            "SWC": [0.2, 0.4, 0.8, 1.6],
+            "SWC": _SWC_SLIT_WIDTHS,
         }
         inst = self.instrument.upper()
         slit_val = self.slit_width.to_value(u.arcsec)
