@@ -653,9 +653,9 @@ def _column_transfer(n_rows: int, exposure, sequence: ReadoutSequence, power: in
     """
     :func:`_along_columns` for frames of `n_rows` rows, as a function of `rate`.
 
-    The transfer probabilities and dwell times are worked out once, and the
-    count of lit pixels each packet crossed once for each pattern of lit
-    pixels, so frames carried in turn share them.
+    The transfer probabilities and dwell times are worked out once. The
+    count of lit pixels each packet crossed is kept while the lit pixels
+    stay the same, as for a frame's photons and their energies.
     """
     total_rows = n_rows + sequence.parallel_overscan_rows
     lit = not sequence.shutter
