@@ -8,7 +8,6 @@ import astropy.units as u
 import astropy.constants as const
 from ndcube import NDCube
 from scipy.ndimage import convolve1d
-from scipy.signal import convolve2d
 from scipy.special import erf
 from scipy.stats import binom, poisson
 from . import resolution_budget
@@ -756,57 +755,31 @@ def apply_focusing_optics_psf(
             "[spatial_fwhm, spectral_fwhm] in pixel units."
         )
 
-    # The profile in wavelength, axis 1 of each frame, depends on the slit.
+    # The profile in wavelength, the last axis, depends on the slit.
     spectral_1d = _spectral_kernel(tel, det, sim.slit_width, sim.spectral_psf)
-    kx = spectral_1d.size
-    quadrature = sim.spectral_psf == "quadrature"
-
-    # FWHM in pixels along the slit, axis 0 of each frame.
-    spatial_fwhm = spatial_psf_fwhm(tel, det)
-    sigma_spatial = _fwhm_to_sigma(spatial_fwhm)
-    ky = 2 * _reach(spatial_fwhm) + 1
+    # Zero padding in wavelength loses no flux, as the wavelength grid extends
+    # several sigma past the line.
+    psf_spectral = spectral_1d / spectral_1d.sum()
 
     if not convolve_spatial:
-        # Zero padding loses no flux, as the wavelength grid extends several
-        # sigma past the line.
-        psf_1d = spectral_1d / spectral_1d.sum()
-
         def blur(cube):
-            return convolve1d(cube, psf_1d, axis=2, mode="constant", cval=0.0)
+            return convolve1d(cube, psf_spectral, axis=2, mode="constant", cval=0.0)
 
         return _blurred_cube(signal, blur)
 
-    if quadrature:
-        sigma_spectral, _ = _spectral_response(tel, det, sim.slit_width, "quadrature")
-        cy, cx = ky // 2, kx // 2
-        y, x = np.mgrid[:ky, :kx]
-        y = (y - cy).astype(float)
-        x = (x - cx).astype(float)
-
-        psf = np.exp(-0.5 * ((y / sigma_spatial) ** 2
-                             + (x / sigma_spectral) ** 2))
-    else:
-        # The optics blur along the slit does not depend on the slit, so the
-        # PSF is the spatial Gaussian times the spectral profile.
-        y_1d = np.arange(ky) - ky // 2
-        psf = np.outer(np.exp(-0.5 * (y_1d / sigma_spatial) ** 2), spectral_1d)
-
-    psf /= psf.sum()
-
-    # Convolve each scan position's frame, (n_slit, n_lambda). Padding the
-    # slit axis by half a kernel gives every row replicated neighbours rather
-    # than convolve2d's zeros. The spectral axis is zero-filled.
-    pad = (ky // 2) if boundary == "replicate" else 0
+    # The optics blur along the slit, the first axis, does not depend on the
+    # slit, so the PSF is the Gaussian along the slit times the spectral
+    # profile, applied one axis at a time.
+    spatial_fwhm = spatial_psf_fwhm(tel, det)
+    rows = np.arange(-_reach(spatial_fwhm), _reach(spatial_fwhm) + 1)
+    psf_spatial = np.exp(-0.5 * (rows / _fwhm_to_sigma(spatial_fwhm)) ** 2)
+    psf_spatial /= psf_spatial.sum()
+    # "replicate" repeats the end rows outward, "zero" takes zeros.
+    slit_mode = "nearest" if boundary == "replicate" else "constant"
 
     def blur(cube):
-        blurred = np.empty(cube.shape)
-        for i in range(n_scan):
-            frame = cube[:, i, :]
-            if pad:
-                frame = np.pad(frame, ((pad, pad), (0, 0)), mode="edge")
-            convolved = convolve2d(frame, psf, mode="same")
-            blurred[:, i, :] = convolved[pad:pad + n_slit, :] if pad else convolved
-        return blurred
+        along_slit = convolve1d(cube, psf_spatial, axis=0, mode=slit_mode, cval=0.0)
+        return convolve1d(along_slit, psf_spectral, axis=2, mode="constant", cval=0.0)
 
     return _blurred_cube(signal, blur)
 
