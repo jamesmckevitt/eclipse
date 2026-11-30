@@ -484,13 +484,22 @@ def _load_throughput_table(path) -> tuple[u.Quantity, np.ndarray]:
 
     Comment lines are skipped. Each table is read once and cached, as
     rereading the tables at every wavelength of a spectrum would take
-    minutes. The cached arrays are read-only.
+    minutes. A file is cached by its absolute path, modification time and
+    size, so a table edited in place is read again, and a relative path is
+    the file it names from the current directory. The cached arrays are
+    read-only.
     """
-    key = str(path)
-    if key not in _THROUGHPUT_TABLES:
+    if isinstance(path, (str, os.PathLike)):
+        source = Path(path).resolve()
+        stat = source.stat()
+        key, stamp = str(source), (stat.st_mtime_ns, stat.st_size)
+    else:
         # A packaged table may be a resource in an archive, which has
-        # `read_text` but is not a path.
-        content = (path if hasattr(path, "read_text") else Path(path)).read_text()
+        # `read_text` but is not a file to look up.
+        source, key, stamp = path, str(path), None
+    held = _THROUGHPUT_TABLES.get(key)
+    if held is None or held[0] != stamp:
+        content = source.read_text()
         # The header is every line before the data, not a fixed count. A line
         # that is not two numbers once the data has begun is an error.
         data = []
@@ -532,8 +541,9 @@ def _load_throughput_table(path) -> tuple[u.Quantity, np.ndarray]:
         tr = arr[:, 1]
         wl.flags.writeable = False
         tr.flags.writeable = False
-        _THROUGHPUT_TABLES[key] = (wl, tr)
-    return _THROUGHPUT_TABLES[key]
+        held = (stamp, (wl, tr))
+        _THROUGHPUT_TABLES[key] = held
+    return held[1]
 
 
 def _interp_tr(wavelength_nm, wl_tab: np.ndarray, tr_tab: np.ndarray) -> float | np.ndarray:
