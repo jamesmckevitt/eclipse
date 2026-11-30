@@ -2596,8 +2596,9 @@ def main(args=None) -> None:
     # the image is cut once made, before the band's spectrum.
     image_columns = columns = None
     if getattr(args, "image_x", None):
-        columns = image_columns_between(image_x_edges(reference_cube, view), args.image_x)
-        n_columns = image_x_edges(reference_cube, view).size - 1
+        x_edges = image_x_edges(reference_cube, view)
+        columns = image_columns_between(x_edges, args.image_x)
+        n_columns = x_edges.size - 1
         image_columns = (columns.start, n_columns)
         if sky is None:
             logT_cube, logN_cube, vel_data = (
