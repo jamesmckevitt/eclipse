@@ -9,6 +9,7 @@ them.
 
 from __future__ import annotations
 
+import sys
 import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
@@ -32,6 +33,22 @@ if TYPE_CHECKING:
 def _warn(name: str, reason: str) -> None:
     """Warn that `name` is deprecated, attributed to the first caller outside ECLIPSE."""
     _warn_outside(f"{name} is deprecated and will be removed in a future release: {reason}")
+
+
+_MURAM_READER_REASON = ("write the snapshot as an atmosphere file with eclipse-atmosphere and "
+                        "read it with eclipse.read_atmosphere.")
+
+
+def _warn_muram_reader(name: str) -> None:
+    """
+    Warn that the MURaM reader `name` is deprecated, if called from outside ECLIPSE.
+
+    synthesise-spectra warns once when it reads MURaM's own files, so its
+    own calls of these readers do not warn again.
+    """
+    caller = sys._getframe(2).f_globals.get("__name__", "")
+    if not caller.startswith(__name__.split(".")[0] + "."):
+        _warn(name, _MURAM_READER_REASON)
 
 
 
@@ -211,6 +228,7 @@ def load_cube(
     ndarray, Quantity, or NDCube
         Array of shape (nz', ny', nx'), or an NDCube with its coordinates.
     """
+    _warn_muram_reader("load_cube")
     if downsample:
         require_downsample_divides(shape, downsample)
 
@@ -255,6 +273,7 @@ def read_timestep_time(file_path: Path) -> float:
     float
         Simulation time in seconds.
     """
+    _warn_muram_reader("read_timestep_time")
     with open(file_path, 'r') as f:
         line = f.read().strip()
         values = line.split()
@@ -283,6 +302,7 @@ def discover_timesteps(
         Simulation time in seconds of each timestep suffix, such as
         `{"0270000": 26729.535, "0280000": 27571.395}`.
     """
+    _warn_muram_reader("discover_timesteps")
     if not time_dir.is_dir():
         raise FileNotFoundError(f"Time directory not found: {time_dir}")
     
@@ -328,6 +348,7 @@ def get_file_for_timestep(
     Path
         Path to the file.
     """
+    _warn_muram_reader("get_file_for_timestep")
     file_path = directory / f"{filename}.{suffix}"
     if not file_path.exists():
         raise FileNotFoundError(f"File not found: {file_path}")
@@ -374,6 +395,7 @@ def compute_slice_timestep_mapping_mhd(
     grouped : dict
         MHD slice indices for each timestep suffix.
     """
+    _warn_muram_reader("compute_slice_timestep_mapping_mhd")
     rest_time_sec = slit_rest_time.to_value(u.s)
     
     # Slit width as a length
@@ -485,6 +507,7 @@ def apply_cube_cropping(
     tuple of NDCube
         Cropped (temp_cube, rho_cube, vel_cube).
     """
+    _warn_muram_reader("apply_cube_cropping")
     # Crop points are given in world axis order, which is (SOLX, SOLY, SOLZ).
     point1 = []
     point2 = []
@@ -571,6 +594,7 @@ def build_composite_cubes_mhd(
     tuple
         Temperature, density and velocity NDCubes.
     """
+    _warn_muram_reader("build_composite_cubes_mhd")
     nx_mhd = len(slice_mapping)
     
     # First timestep, for the shape and WCS
@@ -643,6 +667,7 @@ def load_muram_files(
     :func:`load_atmosphere_file`. x and y are centred on zero and z = 0 is at
     the centre of the bottom cell, which the crop options assume.
     """
+    _warn_muram_reader("load_muram_files")
     data_dir = Path(args.data_dir)
     files = {
         "temperature": (args.temp_file, u.K),

@@ -283,3 +283,31 @@ def test_a_synthesis_files_text_attributes_written_as_one_element_arrays_are_rea
     synthesis = read_synthesis(path)
     assert synthesis.source == "IDL run" and synthesis.integration_axis == "z"
     assert read_synthesis_layout(path)["integration_axis"] == "z"
+
+
+def test_a_checkout_with_changes_in_src_is_marked_dirty(monkeypatch, tmp_path):
+    checkout = tmp_path / "eclipse"
+    package = checkout / "src" / "eclipse"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("")
+    for command in (["init", "-q"], ["add", "."],
+                    ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                     "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "t"]):
+        subprocess.run(["git", "-C", str(checkout), *command], check=True)
+    head = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"],
+                          capture_output=True, text=True, check=True).stdout.strip()
+    import importlib.resources
+    monkeypatch.setattr(importlib.resources, "files", lambda name: package)
+    # Changes outside src do not change the code.
+    (checkout / "notes.txt").write_text("notes")
+    assert utils.get_git_commit_id() == head
+    (package / "__init__.py").write_text("x = 1\n")
+    assert utils.get_git_commit_id() == head + "-dirty"
+
+
+def test_the_deprecated_muram_readers_warn_when_called_directly(tmp_path):
+    from eclipse import deprecated
+    header = tmp_path / "Header.0270000"
+    header.write_text("0 1 2 3 4 5 26729.535")
+    with pytest.warns(FutureWarning, match="read_timestep_time is deprecated"):
+        assert deprecated.read_timestep_time(header) == pytest.approx(26729.535)
