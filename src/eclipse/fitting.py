@@ -1246,9 +1246,13 @@ def _unmeasurable(params: np.ndarray, spectra: np.ndarray, wavelength: np.ndarra
     Only the pixels in `kept` are considered, by default the finite ones. A
     flat spectrum, such as one with no photons or no kept pixel, holds no
     line. A component wider than the span of kept pixels is background, not
-    a line. Where pixels at an end of the window were left out, a centre,
-    tied or not, beyond the edge of the last kept pixel on that side was
-    fitted with no data there.
+    a line. A fitted centre of any component, tied or not, more than half a
+    pixel beyond the outermost kept pixel lies past that pixel's outer edge.
+    There is no data there, so no line was measured. This holds at the ends
+    of the window as well as where end pixels were left out. The edge is
+    used rather than the pixel centre because a pixel records the light over
+    its whole width, so a line centred anywhere within it is still in the
+    data.
 
     Also makes the widths positive in place, as a Gaussian does not depend
     on the sign of its width. This flips the sign of the intensity computed
@@ -1256,16 +1260,22 @@ def _unmeasurable(params: np.ndarray, spectra: np.ndarray, wavelength: np.ndarra
     """
     widths = np.abs(params[..., 2:3 * n_components:3])
     params[..., 2:3 * n_components:3] = widths
+    centres = params[..., 1:3 * n_components:3]
     spectra = np.asarray(spectra)
+    wavelength = np.asarray(wavelength)
+    half_pixel = 0.5 * np.median(np.abs(np.diff(wavelength))) if wavelength.size > 1 else 0.0
+
+    def beyond(shortest, longest):
+        return np.any((centres < np.expand_dims(shortest - half_pixel, -1))
+                      | (centres > np.expand_dims(longest + half_pixel, -1)), axis=-1)
+
     finite = np.isfinite(spectra) if kept is None else kept
     if not np.issubdtype(spectra.dtype, np.floating):
         if finite.all():
             return (np.all(spectra == spectra[..., :1], axis=-1)
-                    | np.any(widths > np.ptp(wavelength), axis=-1))
+                    | np.any(widths > np.ptp(wavelength), axis=-1)
+                    | beyond(np.min(wavelength), np.max(wavelength)))
         spectra = spectra.astype(float)
-    wavelength = np.asarray(wavelength)
-    first, last = np.min(wavelength), np.max(wavelength)
-    half_pixel = 0.5 * np.median(np.abs(np.diff(wavelength))) if wavelength.size > 1 else 0.0
     wavelength = np.broadcast_to(wavelength, spectra.shape)
 
     def extent(values):
@@ -1276,12 +1286,7 @@ def _unmeasurable(params: np.ndarray, spectra: np.ndarray, wavelength: np.ndarra
     flat = highest <= lowest
     longest, shortest = extent(wavelength)
     too_wide = np.any(widths > (longest - shortest)[..., np.newaxis], axis=-1)
-    centres = params[..., 1:3 * n_components:3]
-    below = ((shortest > first)[..., np.newaxis]
-             & (centres < (shortest - half_pixel)[..., np.newaxis]))
-    above = ((longest < last)[..., np.newaxis]
-             & (centres > (longest + half_pixel)[..., np.newaxis]))
-    return flat | too_wide | np.any(below | above, axis=-1)
+    return flat | too_wide | beyond(shortest, longest)
 
 
 # Pieces of spectra per fitting worker in `fit_cube_gauss`, so the workers
@@ -1360,19 +1365,19 @@ def fit_cube_gauss(signal_cube: NDCube, n_jobs: int = -1,
         Unit of each parameter.
     failed : np.ndarray of bool
         True where the fit failed, shaped (along the slit, slit positions).
-        This includes where the optimiser used up `max_iter`, and spectra
-        with pixels left out, as given in the Notes. Only with
-        `return_failed`.
+        This includes where the optimiser used up `max_iter`, and the fits
+        given in the Notes. Only with `return_failed`.
 
     Notes
     -----
     A pixel whose value is NaN or infinite is left out, as is one whose
     uncertainty is NaN or positive infinity, and each spectrum is fitted to
     the pixels kept. Such a spectrum is a failed fit if fewer pixels are
-    kept than free parameters, or if pixels at an end of the window were
-    left out and a fitted centre lies more than half a pixel beyond the
-    outermost kept pixel on that side. Any spectrum is also a failed fit if
-    its kept pixels are flat or a fitted width is more than their span.
+    kept than free parameters. Any spectrum is also a failed fit if its kept
+    pixels are flat, if a fitted width is more than their span, or if the
+    fitted centre of any component, tied or not, lies more than half a pixel
+    beyond the outermost kept pixel. That is past the pixel's outer edge,
+    where there is no data, so no line was measured there.
     """
     n_slit, n_scan, _ = signal_cube.shape
     wv = signal_cube.axis_world_coords_values(2)[0].cgs  # wavelength axis

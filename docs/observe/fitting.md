@@ -55,7 +55,7 @@ The true velocity, and that measured with the default start and with these setti
 
 ## The fit
 
-A fit that fails, or runs past `max_iter` (default 1000), is left out of the statistics, and the run says how many failed. `backend` is `scipy` (default) or `mpfit`. `save_iterations: true` keeps every iteration, making the results about `n_iter` times larger.
+A fit that fails, runs past `max_iter` (default 1000), or puts the centre of any component outside the wavelength window, is left out of the statistics, and the run says how many failed. `backend` is `scipy` (default) or `mpfit`. `save_iterations: true` keeps every iteration, making the results about `n_iter` times larger.
 
 ## Which signals are fitted
 

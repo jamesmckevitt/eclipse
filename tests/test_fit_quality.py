@@ -79,11 +79,53 @@ def test_a_spectrum_with_no_line_is_a_failed_fit_not_a_perfect_one():
 def test_widths_are_positive_and_one_wider_than_the_window_fails():
     wavelength = _wave().to_value(u.cm)
     span = np.ptp(wavelength)
-    params = np.array([[[10.0, 1.0, -0.2 * span, 0.0], [10.0, 1.0, 2 * span, 0.0]]])
+    middle = wavelength[N_WAVE // 2]
+    params = np.array([[[10.0, middle, -0.2 * span, 0.0], [10.0, middle, 2 * span, 0.0]]])
     spectra = np.arange(2 * N_WAVE, dtype=float).reshape(1, 2, N_WAVE)
     failed = _unmeasurable(params, spectra, wavelength, 1)
     assert params[0, 0, 2] == pytest.approx(0.2 * span)
     assert failed.tolist() == [[False, True]]
+
+
+@pytest.mark.parametrize("dtype", [float, int])
+def test_a_centre_past_the_outer_edge_of_a_fully_kept_window_fails(dtype):
+    """
+    Any component's centre more than half a pixel beyond the window fails.
+
+    Half a pixel past the end pixel's centre is that pixel's outer edge. The
+    spectra keep every pixel, and are floats or, as photon counts, integers.
+    Each row puts the primary or the secondary centre 0.4 or 0.6 pixels
+    beyond either end, with the other in the middle.
+    """
+    wavelength = _wave().to_value(u.cm)
+    step = STEP.to_value(u.cm)
+    middle = wavelength[N_WAVE // 2]
+    offsets = [wavelength[0] - 0.4 * step, wavelength[0] - 0.6 * step,
+               wavelength[-1] + 0.4 * step, wavelength[-1] + 0.6 * step]
+    rows = ([[10.0, centre, step, 3.0, middle, step, 0.0] for centre in offsets]
+            + [[10.0, middle, step, 3.0, centre, step, 0.0] for centre in offsets])
+    params = np.array([rows])
+    spectra = np.tile(np.arange(N_WAVE).astype(dtype), (1, len(rows), 1))
+    assert _unmeasurable(params, spectra, wavelength, 2).tolist() == [
+        [False, True, False, True] * 2]
+
+
+@pytest.mark.parametrize("backend", [None, "mpfit"])
+def test_a_line_centred_beyond_the_window_is_a_failed_fit(backend):
+    """
+    A line centred 1.5 pixels past the last pixel is fitted there, and fails.
+
+    Its wing in the window is enough for a noiseless fit to find the centre,
+    but the centre lies where there is no data.
+    """
+    edge = _wave()[-1] + 0.5 * STEP
+    centre = _wave()[-1] + 1.5 * STEP
+    profile = _gaussian(1000.0, centre, 2 * STEP) + 10.0
+    config = None if backend is None else FitConfig(backend=backend)
+    data, units, failed = fit_cube_gauss(_cube(profile), n_jobs=1, fit_config=config,
+                                         return_failed=True)
+    assert np.all(data[..., 1] * units[1] > edge)
+    assert failed.all()
 
 
 def test_a_component_outside_the_window_is_refused():

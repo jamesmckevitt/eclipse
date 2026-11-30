@@ -204,8 +204,8 @@ def test_a_centre_in_nan_pixels_at_the_end_fails():
     The spectra are all finite, NaN in the last 10 pixels, NaN in the first
     10, or NaN in one pixel inside. Centres are in the middle, and 0.4 and
     0.6 pixels beyond the end finite pixel of the spectra with NaN ends. A
-    centre past the whole window fails only if the pixels at that end are
-    NaN, and a centre on a NaN pixel inside is kept.
+    centre past the whole window fails whichever pixels are NaN, and a
+    centre on a NaN pixel inside is kept.
     """
     wave = _wave()
     after = [wave[20], wave[-11] + 0.4 * STEP, wave[-11] + 0.6 * STEP]
@@ -218,12 +218,12 @@ def test_a_centre_in_nan_pixels_at_the_end_fails():
     assert _unmeasurable(params, spectra, wave, 1).tolist() == [
         [False, False, False, False, False, True, False, False, True, False, False, False]]
 
-    # Past the long end of the window: kept for a finite spectrum, failed with NaN at that
-    # end, kept with NaN only at the other end. On the NaN pixel inside: kept.
+    # Past the long end of the window: failed for a finite spectrum, with NaN at that end
+    # and with NaN only at the other end. On the NaN pixel inside: kept.
     params = np.array([[[10.0, wave[-1] + 2 * STEP, STEP, 0.0]] * 3
                        + [[10.0, wave[30], STEP, 0.0]]])
     assert _unmeasurable(params, spectra[:, [0, 3, 6, 9]], wave, 1).tolist() == [
-        [False, True, False, False]]
+        [True, True, True, False]]
 
 
 @pytest.mark.parametrize("backend", ["scipy", "mpfit"])
@@ -399,11 +399,11 @@ def test_a_centre_in_end_pixels_left_out_for_their_uncertainty_fails(backend):
                                      return_failed=True, uncertainty=uncertainty)
     assert data[0, 0, 1] > wave[14] + 0.5 * STEP
     assert failed[0, 0]
-    # The same pixels as a window of their own fit to the same centre and do
-    # not fail, so the end rule alone failed the fit above.
+    # The same pixels as a window of their own fit to the same centre and
+    # fail too, as the edge is the same where the window ends.
     short, _, short_failed = fit_cube_gauss(_cube([prof[:15]]), n_jobs=1,
                                             fit_config=_config(True, backend),
                                             return_failed=True,
                                             uncertainty=np.ones((1, 1, 15)))
-    assert not short_failed[0, 0]
+    assert short_failed[0, 0]
     assert short[0, 0, 1] == pytest.approx(data[0, 0, 1], rel=1e-9)
