@@ -928,8 +928,10 @@ def build_em_tv(
     logT_cube : np.ndarray
         3D temperature cube, shape (nz, ny, nx).
     vel_cube : np.ndarray
-        3D velocity cube along the integration axis, or with a curved `sky`,
-        three cubes of velocity along the box's x, y and z.
+        3D cube of velocity away from the observer, positive for a redshift,
+        as :func:`line_of_sight_velocity` gives along an axis. With a curved
+        `sky`, three cubes of velocity along the box's x, y and z, positive
+        towards increasing coordinate.
     logT_grid : np.ndarray
         Temperature bin centres.
     vel_grid : np.ndarray
