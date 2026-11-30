@@ -633,7 +633,7 @@ def _fit_one(wv: np.ndarray, prof: np.ndarray,
                                 maxfev=max_iter * (len(p0) + 1))
             params = _single_fit_back(popt, offset, step, scale)
             return params, bool(np.all(np.isfinite(params)))
-        except:
+        except Exception:
             return _single_fit_back(p0, offset, step, scale), False
 
 
