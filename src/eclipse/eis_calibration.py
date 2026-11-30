@@ -109,14 +109,6 @@ def _parse_date(date_str: str) -> _datetime:
     return parsed.astimezone(_tz.utc)
 
 
-def _date_to_year_fraction(date_str: str) -> float:
-    """Decimal year of an ISO date string."""
-    dt = _parse_date(date_str)
-    start = _datetime(dt.year, 1, 1, tzinfo=_tz.utc)
-    end = _datetime(dt.year + 1, 1, 1, tzinfo=_tz.utc)
-    return dt.year + (dt - start).total_seconds() / (end - start).total_seconds()
-
-
 # ---------------------------------------------------------------------------
 # Pre-flight ground calibration
 # ---------------------------------------------------------------------------
