@@ -1071,3 +1071,33 @@ def test_a_raster_synthesises_only_the_lines_reaching_the_window(tmp_path, monke
     assert set(reaching.line_cubes(plan, 0.4 * u.arcsec, 10 * u.s)) == {LINE, "Fe12_195.1790"}
     with pytest.raises(ValueError, match="cannot sum"):
         reaching.summed_cube(plan, 0.4 * u.arcsec, 10 * u.s, "Fe12_195.1790")
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_the_column_cache_keeps_to_the_jobs_own_memory_limit(tmp_path, version):
+    """Slurm limits the job's cgroup and leaves the root unlimited."""
+    from eclipse.raster import _cgroup_memory_limit
+    job = "slurm/uid_1/job_2/step_batch"
+    unlimited = "9223372036854771712" if version == 1 else "max"
+    base = tmp_path / "cgroup" / ("memory" if version == 1 else "")
+    name = "memory.limit_in_bytes" if version == 1 else "memory.max"
+    limits = (("", unlimited), ("slurm", unlimited), ("slurm/uid_1/job_2", "8589934592"),
+              (job, "8589934592"))
+    for path, value in limits:
+        (base / path).mkdir(parents=True, exist_ok=True)
+        (base / path / name).write_text(value + "\n")
+    proc = tmp_path / "proc_cgroup"
+    proc.write_text(f"5:cpuacct,cpu:/{job}\n4:memory:/{job}\n" if version == 1
+                    else f"0::/{job}\n")
+    assert _cgroup_memory_limit(str(proc), str(tmp_path / "cgroup")) == 8589934592
+    assert _cgroup_memory_limit(str(tmp_path / "missing"), str(tmp_path / "cgroup")) is None
+
+
+def test_a_cgroup_above_the_namespace_root_is_not_followed(tmp_path):
+    """A cgroup namespace can show a path above its own root, with nothing to read."""
+    from eclipse.raster import _cgroup_memory_limit
+    (tmp_path / "cgroup").mkdir()
+    (tmp_path / "cgroup" / "memory.max").write_text("max\n")
+    proc = tmp_path / "proc_cgroup"
+    proc.write_text("0::/../../job\n")
+    assert _cgroup_memory_limit(str(proc), str(tmp_path / "cgroup")) is None
