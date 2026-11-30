@@ -481,13 +481,19 @@ def _single_fit_scales(wv: np.ndarray, prof: np.ndarray) -> tuple[float, float, 
     widths from zero. The optimiser's convergence tests are then set by the
     largest numbers, and a change in the last bits of the data could move a
     fitted velocity by half a km/s. The fit therefore uses wavelengths in
-    pixels from the middle of the window and the signal over its largest
-    value, and converts the result back.
+    pixels and the signal over its largest value, and converts the result
+    back.
+
+    The wavelengths are counted from one pixel below the window, so its
+    pixels are at 1 or more. The optimisers step each parameter by a
+    fraction of its value to find how the fit changes, so a centre starting
+    near zero but not at it, such as 1e-12 pixels from rounding, would not
+    move.
     """
-    offset = 0.5 * (float(np.min(wv)) + float(np.max(wv)))
     step = float(np.median(np.abs(np.diff(wv)))) if len(wv) > 1 else 0.0
     if not (np.isfinite(step) and step > 0):
         step = 1.0
+    offset = float(np.min(wv)) - step
     peak = float(np.max(np.abs(prof)))
     scale = peak if np.isfinite(peak) and peak > 0 else 1.0
     return offset, step, scale

@@ -1,4 +1,4 @@
-"""A single-Gaussian fit does not move when the last bits of a spectrum change.
+"""A single-Gaussian fit is not thrown by the last bits of a spectrum or its wavelengths.
 
 The spectra are from the Cheung et al. (2019) flare at snapshot 300000, on
 SW's pixels with the 0.2 and 0.4 arcsec slits. Fitted in cgs units, a factor
@@ -12,6 +12,7 @@ from astropy.wcs import WCS
 from ndcube import NDCube
 
 from eclipse.fitting import FitConfig, fit_cube_gauss
+from eclipse.utils import gaussian, pixel_mean_gaussians
 
 C_KM_S = 299792.458
 REST = 192.028 * u.AA
@@ -98,3 +99,29 @@ def test_a_change_in_the_last_bits_of_a_spectrum_does_not_move_its_fitted_veloci
         centres.append(data[0, 0, 1])
     moved = C_KM_S * abs(centres[1] - centres[0]) / REST.to_value(u.cm)
     assert moved < 1e-3
+
+
+# Ca XIV 193.874 in a uniform-intensity run: 31 pixels centred on the line,
+# whose middle pixel is 2.5e-12 pixels from the window's midpoint.
+CA14_AXIS = (1.9387400000000005e-08, 16.0, 1.6900000000000005e-12)
+
+
+@pytest.mark.parametrize("backend", ["scipy", "mpfit"])
+@pytest.mark.parametrize("model", ["centres", "pixel mean", "poisson"])
+def test_a_line_brightest_in_the_middle_pixel_is_fitted_where_it_is(backend, model):
+    """The fit starts at the brightest pixel, the middle one, and finds the line 0.3 pixels
+    from it, for the Gaussian at the pixels' centres, its mean over each pixel, and a
+    Poisson fit of counts."""
+    wavelength = _cube(*CA14_AXIS, np.zeros(31)).axis_world_coords_values(2)[0].to_value(u.cm)
+    pixel = CA14_AXIS[2] * 100
+    centre = wavelength[15] + 0.3 * pixel
+    line = (120.0, centre, 0.03e-8, 5.0)
+    spectrum = (pixel_mean_gaussians(wavelength, *line, pixel=pixel) if model == "pixel mean"
+                else gaussian(wavelength, *line))
+    assert np.argmax(spectrum) == 15
+    data, _, failed = fit_cube_gauss(_cube(*CA14_AXIS, spectrum), n_jobs=1,
+                                     fit_config=FitConfig(backend=backend), return_failed=True,
+                                     pixel_mean=model == "pixel mean",
+                                     poisson=model == "poisson")
+    assert not failed.any()
+    assert abs(data[0, 0, 1] - centre) < 1e-3 * pixel
