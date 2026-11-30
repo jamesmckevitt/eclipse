@@ -279,16 +279,8 @@ def apply_euv_pinhole_diffraction(
     for pinhole_diameter, pinhole_position, pinhole_spectral in zip(
             sim.pinhole_sizes, sim.pinhole_positions, spectral_positions):
         pinhole_area = np.pi * (pinhole_diameter / 2)**2
-
-        # The photons are already filtered, so add the unfiltered light
-        # through the pinhole less the filtered light already counted there.
-
         area_ratio = (pinhole_area / pixel_area).to(u.dimensionless_unscaled).value
-        
-        # First Airy minimum, r = 1.22 lambda L / D.
-        theoretical_radius = (1.22 * rest_wavelength * det.filter_distance / pinhole_diameter).to(u.m)
-        theoretical_radius_pixels = (theoretical_radius / (det.pix_size*1*u.pix)).to(u.dimensionless_unscaled).value
-        
+
         euv_pattern = calculate_pinhole_diffraction_pattern(
             detector_shape=(n_slit, n_spectral),
             pixel_size=det.pix_size*u.pix,
@@ -314,22 +306,10 @@ def apply_euv_pinhole_diffraction(
         )
         euv_pattern_normalized = euv_pattern * peak_fraction
 
-
-        for i in range(n_scan):
-            filtered_signal = photon_counts.data[:, i, :]  # (n_slit, n_spectral)
-            
-            unfiltered_signal = filtered_signal + blocked[:, i, :]
-            
-            # Unfiltered light over the pinhole's area, spread by the pattern,
-            # which need not sum to 1.
-            pinhole_signal = unfiltered_signal * area_ratio * euv_pattern_normalized
-            
-            # Filtered light already counted where the pinhole is.
-            overcounted_filtered = filtered_signal * area_ratio * euv_pattern_normalized
-            
-            # Net extra light, blocked * area_ratio * pattern.
-            correction = (pinhole_signal - overcounted_filtered)
-            additional_photons[:, i, :] += correction
+        # The photons are already filtered, so the pinhole adds the light the
+        # filter blocked over its area, spread by the pattern, which need not
+        # sum to 1.
+        additional_photons += blocked * area_ratio * euv_pattern_normalized[:, np.newaxis, :]
 
     new_data = photon_counts.data + additional_photons
 
