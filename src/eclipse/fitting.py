@@ -884,19 +884,18 @@ def _fit_one_scipy_multi(wv_cm: np.ndarray, prof: np.ndarray,
 #  Multi-component helpers, mpfit back end
 # ---------------------------------------------------------------------------
 
-def _build_parinfo(fit_config: FitConfig, p0: np.ndarray,
+def _build_parinfo(fit_config: FitConfig,
                    ratio_params: dict | None = None) -> list[dict]:
-    """Build the mpfit `parinfo` list from a FitConfig and initial guess.
+    """Build the mpfit `parinfo` list of limits and ties from a FitConfig.
 
     The full parameter vector is
     `[peak0, centre0, sigma0, peak1, centre1, sigma1, ..., background]`.
+    The starting values are set for each spectrum by :func:`_fit_one_multi`.
 
     Parameters
     ----------
     fit_config : FitConfig
         Multi-component configuration, with ties and constraints.
-    p0 : np.ndarray
-        Initial guess, length `3*N + 1`.
     ratio_params : dict, optional
         `{child_full_amp_idx: parent_full_amp_idx}` for amplitudes fitted as
         a ratio in [0, 1] of their parent's.
@@ -906,7 +905,6 @@ def _build_parinfo(fit_config: FitConfig, p0: np.ndarray,
     parinfo : list[dict]
         One dict per parameter, for `mpfit(..., parinfo=...)`.
     """
-    nc = fit_config.n_components
     if ratio_params is None:
         ratio_params = {}
     parinfo: list[dict] = []
@@ -915,21 +913,17 @@ def _build_parinfo(fit_config: FitConfig, p0: np.ndarray,
         base = 3 * i
 
         # Peak
+        peak_info: dict = {}
         if base in ratio_params:
-            # _fit_one_multi sets this for each spectrum; any value inside
-            # the bounds will do here.
-            ratio = _GUESS_FRACTION
-            peak_info: dict = {"value": ratio,
-                               "limited": [1, 1], "limits": [0.0, 1.0]}
-        else:
-            peak_info = {"value": p0[base]}
-            if fit_config.constrain_positive_intensity:
-                peak_info["limited"] = [1, 0]
-                peak_info["limits"] = [0.0, 0.0]
+            peak_info["limited"] = [1, 1]
+            peak_info["limits"] = [0.0, 1.0]
+        elif fit_config.constrain_positive_intensity:
+            peak_info["limited"] = [1, 0]
+            peak_info["limits"] = [0.0, 0.0]
         parinfo.append(peak_info)
 
         # Centre
-        centre_info: dict = {"value": p0[base + 1]}
+        centre_info: dict = {}
         if comp.tie_center is not None:
             src = _tie_root(fit_config, "tie_center", i)
             # Ratio of rest wavelengths, so every tied component has the same
@@ -944,10 +938,8 @@ def _build_parinfo(fit_config: FitConfig, p0: np.ndarray,
         parinfo.append(centre_info)
 
         # Sigma
-        sigma_info: dict = {"value": p0[base + 2]}
         # Width above zero, to avoid dividing by zero in the Gaussian.
-        sigma_info["limited"] = [1, 0]
-        sigma_info["limits"] = [1e-30, 0.0]
+        sigma_info: dict = {"limited": [1, 0], "limits": [1e-30, 0.0]}
         if (sigma_limits := comp.sigma_limits()) is not None:
             sigma_info["limited"] = [1, 1]
             sigma_info["limits"] = list(sigma_limits)
@@ -957,8 +949,7 @@ def _build_parinfo(fit_config: FitConfig, p0: np.ndarray,
         parinfo.append(sigma_info)
 
     # Background
-    bg_info: dict = {"value": p0[-1]}
-    parinfo.append(bg_info)
+    parinfo.append({})
 
     return parinfo
 
@@ -1409,8 +1400,7 @@ def fit_cube_gauss(signal_cube: NDCube, n_jobs: int = -1,
                     ratio_params[3 * j] = 3 * i
             ratio_params = ratio_params or None
 
-            p0_template = _guess_multi_params(wv.value, signal_cube.data[0, 0], fit_config)
-            parinfo_template = _build_parinfo(fit_config, p0_template, ratio_params)
+            parinfo_template = _build_parinfo(fit_config, ratio_params)
 
             def _fit(wave, prof, sigma):
                 return _fit_one_multi(wave, prof, fit_config, parinfo_template, ratio_params,
