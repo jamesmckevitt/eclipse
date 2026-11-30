@@ -13,7 +13,8 @@ from ndcube import NDCube
 from scipy.optimize import curve_fit, least_squares, OptimizeWarning
 from joblib import Parallel, delayed, effective_n_jobs
 from tqdm import tqdm
-from .utils import _fwhm_to_sigma, gaussian, multi_gaussian, pixel_mean_gaussians, tqdm_joblib
+from .utils import (_fwhm_to_sigma, gaussian, multi_gaussian, pixel_mean_gaussians, tqdm_joblib,
+                    wl_to_vel)
 from .extern.mpfit import mpfit
 
 
@@ -1524,7 +1525,7 @@ def fit_quantities(fit_data: np.ndarray, units: list,
         pixels = (sigma / abs(wavelength_step)).to(u.dimensionless_unscaled)
         components[name] = {
             "intensity": np.sqrt(2 * np.pi) * peak * pixels * u.pix,
-            "velocity": ((centre - lam0) / lam0 * const.c).to(u.km / u.s),
+            "velocity": wl_to_vel(centre, lam0).to(u.km / u.s),
             "width": sigma.to(u.AA),
         }
     return {"components": components,
@@ -1715,7 +1716,7 @@ def velocity_from_fit(fit_arr: u.Quantity | np.ndarray, wl0: u.Quantity,
         get_val = np.vectorize(lambda q: q.to_value(wl0.unit))
         centres = u.Quantity(get_val(centres_raw), wl0.unit)
 
-    return ((centres - wl0) / wl0 * const.c).to(u.cm / u.s)
+    return wl_to_vel(centres, wl0).to(u.cm / u.s)
 
 
 def width_from_fit(fit_arr: u.Quantity | np.ndarray, n_jobs: int = -1,
