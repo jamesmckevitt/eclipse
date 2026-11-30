@@ -450,6 +450,33 @@ def test_a_strip_of_a_view_from_a_position_holds_the_whole_images_columns(tmp_pa
     assert np.allclose(part, full[:, 1:4], rtol=1e-12, atol=0)
 
 
+def test_a_strip_seen_from_a_position_keeps_each_lines_g_beside_its_dem(tmp_path, monkeypatch):
+    """Each line's G at each pixel's density is cut to the same strip as the DEM."""
+    name = "Fe12_195.1190"
+
+    def goft_rising_with_density(lines, **kwargs):
+        logT, logN = np.linspace(5.0, 7.0, 21), np.linspace(8.0, 10.0, 21)
+        # G rises with density, so each column's density shows in its G.
+        g_tn = 1e-24 * np.broadcast_to((1 + logN - 7.0)[:, None], (logN.size, logT.size))
+        return ({name: {"wl0": (195.119 * u.AA).to(u.cm), "g_tn": g_tn.copy(), "atom": 26,
+                        "ion": 12, "hdf5_dbase_root": None}}, logT, logN)
+
+    monkeypatch.setattr(synthesis, "compute_goft_fiasco", goft_rising_with_density)
+    words = ("--lines", name, "--position", "300 arcsec", "100 arcsec")
+    whole_path = _synthesise(tmp_path, "whole.h5", *words, monkeypatch=monkeypatch)
+    edges = read_synthesis(whole_path).x_edges.to_value(u.Mm)
+    limits = (f"{edges[1] + 0.01} Mm", f"{edges[4] - 0.01} Mm")
+    strip_path = _synthesise(tmp_path, "strip.h5", *words, "--image-x", *limits,
+                             monkeypatch=monkeypatch)
+    whole, strip = (read_synthesis_products(path) for path in (whole_path, strip_path))
+    g_whole, g_strip = whole["goft"][name]["g"], strip["goft"][name]["g"]
+    assert g_strip.shape == strip["dem_map"].shape == strip["electron_density"].shape
+    assert np.allclose(strip["dem_map"], whole["dem_map"][:, 1:4], rtol=1e-12, atol=0)
+    assert np.array_equal(g_strip, g_whole[:, 1:4])
+    # The columns' G differ, so a strip one column off would not match.
+    assert not np.allclose(g_whole[:, :3], g_whole[:, 1:4], rtol=1e-3, atol=0)
+
+
 def _many_lines(tmp_path):
     """Synthesis file of 60 narrow lines across both CCDs."""
     lines = {}
