@@ -922,6 +922,11 @@ def _fwhm_to_sigma(fwhm: float) -> float:
     return fwhm / (2.0 * np.sqrt(2.0 * np.log(2.0)))
 
 
+def _thermal_speed(temperature: u.Quantity, mass: u.Quantity) -> u.Quantity:
+    """Thermal speed sqrt(k_B T / m), the 1-sigma spread of velocity along a line of sight."""
+    return np.sqrt(const.k_B * u.Quantity(temperature) / u.Quantity(mass))
+
+
 # Keys that moved or were renamed, so an old config is told where each went.
 _RENAMED_CONFIG_KEYS = {
     "aluminium_thickness": "filter.al_thickness",

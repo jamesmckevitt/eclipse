@@ -18,11 +18,10 @@ from pathlib import Path
 
 import astropy.constants as const
 import astropy.units as u
-import numpy as np
 import yaml
 
 from .config import Telescope_EUVST, _load_throughput_table
-from .utils import element_data, load_yaml_config
+from .utils import _thermal_speed, element_data, load_yaml_config
 
 # Defaults for every configuration unless the base settings override them:
 # the settings the cases were run with for the NASA PDR analysis.
@@ -110,7 +109,7 @@ def thermal_width(line: dict) -> u.Quantity:
     """1-sigma thermal velocity, sqrt(k T / m), at the line's T_max."""
     mass = element_data(line["ion"].split()[0])[1] * const.u
     temperature = 10.0 ** float(line["log_t_max"]) * u.K
-    return np.sqrt(const.k_B * temperature / mass).to(u.km / u.s)
+    return _thermal_speed(temperature, mass).to(u.km / u.s)
 
 
 @lru_cache(maxsize=None)

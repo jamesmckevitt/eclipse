@@ -41,7 +41,7 @@ from .readout import (FocalPlane_SWC, _along_register, _check_rate, _column_tran
                       _warn_of_a_partial_clear, expose_serial_overscan)
 from .sampling import (_REACH_IN_SIGMA, _carry_photon_wavelengths, light_onto_pixels,
                        points_onto_pixels)
-from .utils import angle_to_distance
+from .utils import _thermal_speed, angle_to_distance
 
 
 def pixel_solid_angle(focal_plane: FocalPlane_SWC, slit_width: u.Quantity) -> u.Quantity:
@@ -380,7 +380,7 @@ def thermal_width(wavelength: u.Quantity, temperature: u.Quantity,
     Thermal motion at `temperature` for an ion of `atomic_weight`, with the
     optional non-thermal speed `non_thermal` added in quadrature.
     """
-    speed = np.sqrt(const.k_B * u.Quantity(temperature) / u.Quantity(atomic_weight).to(u.g))
+    speed = _thermal_speed(temperature, u.Quantity(atomic_weight).to(u.g))
     if non_thermal is not None:
         speed = np.sqrt(speed**2 + u.Quantity(non_thermal).to(u.cm / u.s)**2)
     return (u.Quantity(wavelength) * speed / const.c).to(u.Angstrom)
