@@ -22,14 +22,16 @@ GRID = {"nT": 3, "logT_min": 5.6, "logT_max": 6.4, "nN": 2, "logN_min": 9.0,
 # ---------------------------------------------------------------------------
 class _Transitions:
     """
-    A strong observed line, a weak theoretical one 1.5 mA away, and two
-    theoretical transitions at one wavelength, the second brighter.
+    A strong observed line, a weak theoretical one 1.5 mA away, two
+    theoretical transitions at one wavelength, the second brighter, and a
+    bright observed line 5 mA from a faint observed one.
     """
 
     def __init__(self, any_observed):
-        self.wavelength = np.array([195.119, 195.1205, 186.883, 186.883, 180.0]) * u.AA
-        self.is_bound_bound = np.array([True, True, True, True, False])
-        self.is_observed = np.array([True, False, False, False, False]) & any_observed
+        self.wavelength = np.array([195.119, 195.1205, 186.883, 186.883, 219.437, 219.442,
+                                    180.0]) * u.AA
+        self.is_bound_bound = np.array([True, True, True, True, True, True, False])
+        self.is_observed = np.array([True, False, False, False, True, True, False]) & any_observed
 
 
 class _Ion:
@@ -42,7 +44,7 @@ class _Ion:
         self.transitions = _Transitions(any_observed=not name.startswith("Ca"))
 
     def contribution_function(self, density):
-        strength = np.array([1.0, 1e-5, 1e-10, 1e-5])
+        strength = np.array([1.0, 1e-5, 1e-10, 1e-5, 1.0, 1e-4])
         ones = np.ones((self.temperature.size, density.size, 1))
         return 1e-24 * ones * strength * u.erg * u.cm**3 / u.s
 
@@ -85,6 +87,20 @@ def test_a_theoretical_line_named_at_its_wavelength_is_synthesised(fake_fiasco, 
 def test_of_two_transitions_at_one_wavelength_the_brighter_is_taken(fake_fiasco):
     goft, _, _ = compute_goft_fiasco(["Fe12_186.883"], **GRID)
     assert goft["Fe12_186.883"]["transition"] == 3
+
+
+def test_of_two_lines_matching_a_name_to_its_digits_the_brighter_is_taken(fake_fiasco, capsys):
+    """219.44 is nearer the faint line at 219.442 than the bright one at 219.437."""
+    goft, _, _ = compute_goft_fiasco(["Fe12_219.44"], **GRID)
+    assert goft["Fe12_219.44"]["transition"] == 4
+    assert goft["Fe12_219.44"]["wl0"].to_value(u.AA) == pytest.approx(219.437)
+    assert "lines at 219.4370, 219.4420 Angstrom match" in capsys.readouterr().out
+
+
+def test_a_name_with_more_digits_gets_the_fainter_of_two_close_lines(fake_fiasco, capsys):
+    goft, _, _ = compute_goft_fiasco(["Fe12_219.442"], **GRID)
+    assert goft["Fe12_219.442"]["transition"] == 5
+    assert "match to the digits given" not in capsys.readouterr().out
 
 
 def test_a_name_off_every_line_gets_the_nearest_observed_with_a_warning(fake_fiasco):
@@ -140,3 +156,10 @@ def test_a_theoretical_line_of_chianti_is_synthesised_where_it_is_named():
     goft, _, _ = compute_goft_fiasco(["Fe12_193.526", "Fe12_195.12"], **GRID)
     assert goft["Fe12_193.526"]["wl0"].to_value(u.AA) == pytest.approx(193.526)
     assert goft["Fe12_195.12"]["wl0"].to_value(u.AA) == pytest.approx(195.119)
+
+
+@chianti
+def test_a_name_to_two_decimals_gets_the_brightest_line_it_matches():
+    """Fe XII has the strong 219.437 and a line 1e4 times fainter at 219.442, nearer 219.44."""
+    goft, _, _ = compute_goft_fiasco(["Fe12_219.44"], **GRID)
+    assert goft["Fe12_219.44"]["wl0"].to_value(u.AA) == pytest.approx(219.437)

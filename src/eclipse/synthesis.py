@@ -103,18 +103,18 @@ def _match_candidates(line_name: str, wavelengths_aa: np.ndarray, observed: np.n
       which a name slightly off an observed wavelength would otherwise pick.
     - The nearest theoretical line, for an ion with no observed lines.
 
-    All transitions at the chosen wavelength are returned, so the brightest
-    can be taken.
+    Every transition matching the name's digits, or else every one at the
+    nearest wavelength, is returned, so the brightest can be taken.
     """
     number = line_name.split("_", 1)[1]
     decimals = len(number.partition(".")[2])
     target = float(number)
     named = np.round(wavelengths_aa, decimals) == np.round(target, decimals)
     if (named & observed).any():
-        pool, how = named & observed, "named"
-    elif named.any():
-        pool, how = named, "named"
-    elif observed.any():
+        return np.flatnonzero(named & observed), "named"
+    if named.any():
+        return np.flatnonzero(named), "named"
+    if observed.any():
         pool, how = observed, "nearest observed"
     else:
         pool, how = np.ones_like(named), "nearest theoretical"
@@ -224,7 +224,7 @@ def _compute_single_ion(args):
             g_tn = np.concatenate([g for _, g_parts, *_ in parts
                                    for g in g_parts[(line_name, int(idx))]]).T
             tables[int(idx)] = np.nan_to_num(g_tn, nan=0.0, posinf=0.0, neginf=0.0)
-        # Of the transitions at one wavelength, take the brightest.
+        # Of the matching transitions, take the one with the largest G.
         idx = max(tables, key=lambda i: tables[i].max())
         matched_wl = bb_wl[idx]
 
@@ -238,6 +238,8 @@ def _compute_single_ion(args):
             "observed": bool(observed[idx]),
             "transition": idx,
             "delta_aa": float(abs(matched_wl - target_wl).to(u.AA).value),
+            # Each wavelength the matching transitions are at.
+            "candidate_wl_aa": np.unique(bb_wl[indices].to_value(u.AA)).tolist(),
             # Database the contribution functions came from; fiasco fills in
             # the fiascorc default if none was chosen.
             "hdf5_dbase_root": database,
@@ -444,6 +446,11 @@ def compute_goft_fiasco(
                 f"{'observed' if info['observed'] else 'theoretical'} "
                 f"(delta={info['delta_aa']:.4f} Angstrom)"
             )
+            if info["match"] == "named" and len(info["candidate_wl_aa"]) > 1:
+                print(f"  {line_name}: lines at "
+                      + ", ".join(f"{wl:.4f}" for wl in info["candidate_wl_aa"])
+                      + " Angstrom match to the digits given, and the brightest is taken. "
+                      "Give more digits to choose another.")
             # No line of the ion matches the name's wavelength to its digits.
             if info["match"] == "nearest observed":
                 warnings.warn(

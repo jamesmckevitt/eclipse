@@ -10,7 +10,7 @@ The same names are used by `--lines` in `synthesise-spectra`, by `lines` in the 
 
 ## How a name is matched to a line
 
-ECLIPSE picks the line of that ion whose CHIANTI wavelength, rounded to as many decimals as the name has, equals the name's wavelength. So `Fe12_195.119` and `Fe12_195.12` both name Fe XII 195.119. Lines that CHIANTI has only a theoretical wavelength for are named the same way, by that wavelength. If an observed and a theoretical line both match, the observed one is taken. If several transitions match, the brightest is taken. The line is synthesised at CHIANTI's wavelength, whatever the digits of the name.
+ECLIPSE picks the line of that ion whose CHIANTI wavelength, rounded to as many decimals as the name has, equals the name's wavelength. So `Fe12_195.119` and `Fe12_195.12` both name Fe XII 195.119. Lines that CHIANTI has only a theoretical wavelength for are named the same way, by that wavelength. If an observed and a theoretical line both match, the observed one is taken. If several transitions match, the brightest is taken, which is the one whose contribution function peaks highest on the temperature and density grid. The wavelengths that matched are printed, and more digits in the name choose another. The line is synthesised at CHIANTI's wavelength, whatever the digits of the name.
 
 If no line of the ion matches, as can happen with a name from another line list, ECLIPSE takes the nearest line with an observed wavelength, and warns. It skips theoretical wavelengths here, because many of them are weak transitions within a few mA of strong lines. Only for an ion that CHIANTI has no observed lines for does it take the nearest theoretical one. It prints the requested and matched wavelength of every line:
 
