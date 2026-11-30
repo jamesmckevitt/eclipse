@@ -4,6 +4,7 @@ Instrument runs from a configuration file.
 
 from __future__ import annotations
 import argparse
+import math
 import os
 import sys
 import warnings
@@ -1043,12 +1044,13 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         if instrument != "EIS":
             sweep_dims[f"filter.{attr}"] = vals
 
-    dim_names = list(sweep_dims.keys())
-    dim_values = [sweep_dims[n] for n in dim_names]
-    total_combinations = 1
-    for v in dim_values:
-        total_combinations *= len(v)
+    def _dimensions():
+        """Names and values of the swept dimensions, and the number of combinations."""
+        names = list(sweep_dims)
+        values = [sweep_dims[n] for n in names]
+        return names, values, math.prod(len(v) for v in values)
 
+    dim_names, dim_values, total_combinations = _dimensions()
     print(f"\nRunning {total_combinations} parameter combination(s).")
     if sweep_dims:
         print("Swept dimensions:")
@@ -1133,22 +1135,14 @@ def run_config(config: dict, name: str, *, source: str | None = None,
     # Add offchip_bin_slit as a sweep dimension if needed
     if len(offchip_bin_slits) > 1:
         sweep_dims["offchip_bin_slit"] = offchip_bin_slits
-        dim_names = list(sweep_dims.keys())
-        dim_values = [sweep_dims[n] for n in dim_names]
-        total_combinations = 1
-        for v in dim_values:
-            total_combinations *= len(v)
+        dim_names, dim_values, total_combinations = _dimensions()
         print(f"\nUpdated to {total_combinations} parameter combination(s) (including offchip_bin_slit sweep).")
 
     # Each raster of a time series is observed on its own, so repeated
     # rasters, or the exposures of a sit-and-stare, are swept over.
     if raster_mode and raster_plan.repeats > 1:
         sweep_dims["raster.repeat"] = list(range(raster_plan.repeats))
-        dim_names = list(sweep_dims.keys())
-        dim_values = [sweep_dims[n] for n in dim_names]
-        total_combinations = 1
-        for v in dim_values:
-            total_combinations *= len(v)
+        dim_names, dim_values, total_combinations = _dimensions()
         print(f"\nUpdated to {total_combinations} parameter combination(s) (one per raster repeat).")
 
     def _combinations():
