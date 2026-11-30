@@ -155,8 +155,15 @@ def points_onto_pixels(position, pixel_edges, sigma, width=0.0) -> sparse.csr_ma
     point = np.repeat(np.arange(position.size), count)
     pixel = first[point] + np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count)
     x, s, w = position[point], sigma[point], width[point]
-    share = (_blurred_antiderivative(edges[pixel + 1] - x, s, w, 1)
-             - _blurred_antiderivative(edges[pixel] - x, s, w, 1))
+    low, high = edges[pixel] - x, edges[pixel + 1] - x
+    # The blur is symmetric, so a pixel above its point takes the share of
+    # its mirror image below. Below the point the cumulative distribution is
+    # small and its differences keep their precision, while above it is near
+    # 1 and they cancel to rounding error, which would lose the far wing.
+    above = low + high > 0
+    low, high = np.where(above, -high, low), np.where(above, -low, high)
+    share = (_blurred_antiderivative(high, s, w, 1)
+             - _blurred_antiderivative(low, s, w, 1))
     return sparse.csr_matrix((np.maximum(share, 0.0), (pixel, point)),
                              shape=(edges.size - 1, position.size))
 
