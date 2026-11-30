@@ -17,7 +17,7 @@ from eclipse.frame import photons_from_lines
 from eclipse.full_frame import (FullFrame, _settings_from_simulation, full_ccd_frame,
                                 lay_out_register, read_slit_spectra, write_full_frame)
 from eclipse.readout import FocalPlane_SWC
-from eclipse.synthesis_file import read_synthesis_products
+from eclipse.synthesis_file import read_synthesis, read_synthesis_products
 
 REST = 195.119
 G0 = 1e-24  # erg cm3 / s, at every temperature and density
@@ -404,24 +404,32 @@ def test_each_pixel_takes_the_wavelength_of_the_photons_reaching_it(uniform_synt
                              / (55.845 * const.u)).to_value(u.km / u.s) / const.c.to_value(u.km / u.s)
     psf, _ = _response(focal_plane, "left", None, tel, det, 0.2 * u.arcsec, "quadrature",
                        np.array([REST]))
-    total = np.hypot(thermal, psf[0])
+    # The synthesis holds the line's mean over each bin, so the photons'
+    # wavelengths, the bins' middles, spread as the thermal width with a
+    # bin's spread, step**2 / 12, added. The frame spreads each bin's light
+    # evenly over it, which adds as much again to where they land.
+    wavelength = read_synthesis(uniform_synthesis).lines["Fe12_195.1190"].wavelength
+    step = np.diff(wavelength.to_value(u.AA)).mean()
+    carried = np.sqrt(thermal**2 + step**2 / 12)
+    total = np.sqrt(carried**2 + step**2 / 12 + psf[0] ** 2)
     # The row three away gets light the blur brings from the line, more from
     # its nearer side. Its mean wavelength is the line's, moved toward the
-    # row by the thermal share of the line's spread.
+    # row by the share of the line's spread its photons carry.
     a, b = (low - REST) / total, (high - REST) / total
     landed = REST + total * (norm.pdf(a) - norm.pdf(b)) / (norm.cdf(b) - norm.cdf(a))
-    expected = REST + (thermal / total) ** 2 * (landed - REST)
+    expected = REST + (carried / total) ** 2 * (landed - REST)
     reaching = frame.photon_wavelength["left"][row, middle].to_value(u.AA)
     assert frame.wavelength["left"][row].to_value(u.AA) == pytest.approx((low + high) / 2)
     assert reaching == pytest.approx(expected, abs=0.01 * abs(expected - REST))
     assert abs(reaching - REST) < 0.5 * abs((low + high) / 2 - REST)
-    # The RMS energy gives the spread of the photons' wavelengths: the thermal
-    # share of the blur's spread, plus the shift in their mean with where
-    # they land in the row.
+    # The RMS energy gives the spread of the photons' wavelengths: the
+    # carried share of the spread the bins and blur add, plus the shift in
+    # their mean with where they land in the row.
     z = norm.cdf(b) - norm.cdf(a)
     landing = total**2 * (1 + (a * norm.pdf(a) - b * norm.pdf(b)) / z
                           - ((norm.pdf(a) - norm.pdf(b)) / z) ** 2)
-    spread = (thermal * psf[0] / total) ** 2 + (thermal / total) ** 4 * landing
+    added = np.sqrt(total**2 - carried**2)
+    spread = (carried * added / total) ** 2 + (carried / total) ** 4 * landing
     rms = frame.photon_rms_wavelength["left"][row, middle].to_value(u.AA)
     assert 1 / rms**2 - 1 / reaching**2 == pytest.approx(spread / expected**4, rel=2e-2)
 
