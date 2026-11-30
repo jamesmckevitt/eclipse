@@ -18,8 +18,8 @@ from .radiometric import (_carry_photon_meta, _spectral_response, across_slit_fw
 from .radiometric import slit_image_width, spectral_blur_fwhm, spectral_psf_fwhm  # noqa: F401
 from .sampling import (centred_edges, light_onto_pixels, photons_onto_pixels, pixel_weights,
                        pixel_weights_through)
-from .utils import (_PHOTON_META, _bin_edges, _unpickle, distance_to_angle, _fwhm_to_sigma,
-                    has_wrong_velocity_sign, onto_wavelength_bins)
+from .utils import (_PHOTON_META, _bin_edges, _summed_onto, _unpickle, distance_to_angle,
+                    _fwhm_to_sigma, has_wrong_velocity_sign, onto_wavelength_bins)
 
 
 def load_atmosphere(pkl_file: str, metadata_line: str = None) -> tuple:
@@ -135,20 +135,19 @@ def sum_line_cubes(line_cubes: dict, reference_line: str) -> NDCube:
     ref_wavelengths = ref_cube.axis_world_coords_values(-1)[0]
     line_names = list(line_cubes.keys())
 
-    ny, nx, nw = ref_cube.data.shape
+    ny, nx, _ = ref_cube.data.shape
 
-    summed_data = np.zeros((ny, nx, nw))
+    def spectra():
+        for line_name, cube in tqdm(line_cubes.items(), desc="Summing line cubes", unit="line",
+                                    leave=False):
+            cube_wavelengths = cube.axis_world_coords_values(-1)[0]
+            ny_cube, nx_cube, _ = cube.data.shape
+            if ny_cube != ny or nx_cube != nx:
+                raise ValueError(f"Spatial dimensions mismatch for {line_name}: expected "
+                                 f"({ny}, {nx}), got ({ny_cube}, {nx_cube})")
+            yield cube.data, cube_wavelengths
 
-    for line_name, cube in tqdm(line_cubes.items(), desc="Summing line cubes", unit="line", leave=False):
-        cube_wavelengths = cube.axis_world_coords_values(-1)[0]
-
-        ny_cube, nx_cube, _ = cube.data.shape
-        if ny_cube != ny or nx_cube != nx:
-            raise ValueError(f"Spatial dimensions mismatch for {line_name}: expected ({ny}, {nx}), got ({ny_cube}, {nx_cube})")
-
-        summed_data += onto_wavelength_bins(cube.data,
-                                            cube_wavelengths.to_value(ref_wavelengths.unit),
-                                            ref_wavelengths.value)
+    summed_data = _summed_onto(ref_wavelengths, spectra(), (ny, nx))
 
     combined_meta = ref_cube.meta.copy()
     combined_meta.update({

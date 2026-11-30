@@ -458,6 +458,20 @@ def onto_wavelength_bins(spectra: np.ndarray, wavelength: np.ndarray,
     return np.asarray((weights.T @ flat.T).T).reshape(spectra.shape[:-1] + reference.shape)
 
 
+def _summed_onto(wavelength: u.Quantity, spectra, shape: tuple) -> np.ndarray:
+    """
+    Sum of `spectra`, each averaged onto the wavelength bins of `wavelength`.
+
+    `spectra` gives `(values, wavelengths)` pairs, with wavelength on the
+    last axis of `values` and the other axes `shape`. Each is taken as zero
+    outside its own wavelengths (:func:`onto_wavelength_bins`).
+    """
+    total = np.zeros(tuple(shape) + (wavelength.size,))
+    for values, own in spectra:
+        total += onto_wavelength_bins(values, own.to_value(wavelength.unit), wavelength.value)
+    return total
+
+
 def angle_to_distance(angle: u.Quantity) -> u.Quantity:
     """
     Length on the Sun subtended by an angle seen from 1 AU.

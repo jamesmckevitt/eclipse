@@ -22,8 +22,8 @@ import numpy as np
 
 from .atmosphere import (_check_format, _open_to_read, _read_dataset, _replacing,
                          _text_attribute, _write_dataset)
-from .utils import (_bin_edges, _unpickle, angle_to_distance, checked_quantity,
-                    onto_wavelength_bins, require_uniform_grid, view_axis_and_side, view_name)
+from .utils import (_bin_edges, _summed_onto, _unpickle, angle_to_distance, checked_quantity,
+                    require_uniform_grid, view_axis_and_side, view_name)
 
 __all__ = [
     "FORMAT_NAME",
@@ -295,13 +295,9 @@ class Synthesis:
         if reference not in self.lines:
             raise ValueError(f"No line is named {reference!r}; the lines are "
                              f"{list(self.lines)}.")
-        wavelength = self.lines[reference].wavelength
-        total = np.zeros(self.shape + (wavelength.size,))
-        for line in self.lines.values():
-            total += onto_wavelength_bins(line.radiance().to_value(RADIANCE_UNIT),
-                                          line.wavelength.to_value(wavelength.unit),
-                                          wavelength.value)
-        return total * RADIANCE_UNIT
+        spectra = ((line.radiance().to_value(RADIANCE_UNIT), line.wavelength)
+                   for line in self.lines.values())
+        return _summed_onto(self.lines[reference].wavelength, spectra, self.shape) * RADIANCE_UNIT
 
     def evenly_spaced(self, name: str) -> bool:
         """Whether line `name` has evenly spaced wavelengths, as a WCS needs."""
