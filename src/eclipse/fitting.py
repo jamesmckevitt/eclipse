@@ -1597,6 +1597,28 @@ def fit_quantities(fit_data: np.ndarray, units: list,
             "background": fit_data[..., -1] * units[-1]}
 
 
+def _bessel(fit_config: FitConfig | None) -> bool:
+    """Whether standard deviations divide by n - 1, as `fit_config.bessel_correction` says."""
+    return fit_config is not None and fit_config.bessel_correction
+
+
+def _iteration_statistics(values: np.ndarray, leave_out: np.ndarray | None,
+                          bessel: bool) -> tuple:
+    """
+    First value, mean and standard deviation over the iterations, the first axis.
+
+    The values where `leave_out` is True, such as failed fits, are left out
+    of the mean and standard deviation. With `bessel`, the standard
+    deviation divides by n - 1 rather than n. Where no value is left, or
+    only one with `bessel`, the statistics are NaN.
+    """
+    kept = values if leave_out is None else np.where(leave_out, np.nan, values)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return (kept[0], np.nanmean(kept, axis=0),
+                np.nanstd(kept, axis=0, ddof=1 if bessel else 0))
+
+
 def summarise_fits(fit_data: np.ndarray, failed: np.ndarray, units: list,
                    wavelength_step: u.Quantity, rest_wavelength: u.Quantity,
                    fit_config: FitConfig | None = None) -> dict:
@@ -1639,17 +1661,10 @@ def summarise_fits(fit_data: np.ndarray, failed: np.ndarray, units: list,
         - `iterations`: `fit_data` and `failed`, only when
           `fit_config.save_iterations` is set.
     """
-    bessel = fit_config is not None and fit_config.bessel_correction
-    ddof = 1 if bessel else 0
+    bessel = _bessel(fit_config)
 
     def _stats(values, leave_out):
-        kept = np.where(leave_out, np.nan, values)
-        with warnings.catch_warnings():
-            # A pixel with no successful fit, or only one under Bessel's
-            # correction, gets NaN.
-            warnings.simplefilter("ignore", RuntimeWarning)
-            return (kept[0], np.nanmean(kept, axis=0),
-                    np.nanstd(kept, axis=0, ddof=ddof))
+        return _iteration_statistics(values, leave_out, bessel)
 
     _, mean_data, std_data = _stats(fit_data, failed[..., np.newaxis])
 
@@ -1822,9 +1837,13 @@ def width_from_fit(fit_arr: u.Quantity | np.ndarray, n_jobs: int = -1,
 
 
 def analyse(fits_all: u.Quantity | np.ndarray, v_true: u.Quantity, wl0: u.Quantity,
-            fit_config: FitConfig | None = None) -> dict:
+            fit_config: FitConfig | None = None, *, failed: np.ndarray | None = None) -> dict:
     """
     Mean and scatter of the velocity and width over Monte Carlo iterations.
+
+    The statistics are those of :func:`summarise_fits`. Fits marked in
+    `failed` are left out, and `fit_config.bessel_correction` makes the
+    standard deviations divide by n - 1 rather than n.
 
     Parameters
     ----------
@@ -1837,6 +1856,10 @@ def analyse(fits_all: u.Quantity | np.ndarray, v_true: u.Quantity, wl0: u.Quanti
         Rest wavelength the velocity is measured from.
     fit_config : FitConfig, optional
         Fit configuration of a blend.
+    failed : np.ndarray of bool, optional
+        True where a fit failed, shaped as `fits_all` without its last axis,
+        as :func:`fit_cube_gauss` gives with `return_failed`. Keyword only.
+        Default None, which keeps every fit.
 
     Returns
     -------
@@ -1844,17 +1867,26 @@ def analyse(fits_all: u.Quantity | np.ndarray, v_true: u.Quantity, wl0: u.Quanti
         `v_mean`, `v_std`, `w_mean` and `w_std`: mean and standard deviation
         of the velocity and width over the iterations. `v_err`: true
         velocity minus the mean. `v_samples` and `w_samples`: every
-        iteration's values. `v_true`: the true velocity.
+        iteration's values, failed or not. `v_true`: the true velocity.
     """
     v_all = velocity_from_fit(fits_all, wl0, fit_config=fit_config)
     w_all = width_from_fit(fits_all, fit_config=fit_config)
+    if failed is not None:
+        failed = np.asarray(failed, dtype=bool)
+        if failed.shape != v_all.shape:
+            raise ValueError(f"failed is shaped {failed.shape}, but the fits give "
+                             f"{v_all.shape} velocities; it needs one flag per fit.")
+    bessel = _bessel(fit_config)
+    _, v_mean, v_std = _iteration_statistics(v_all.value, failed, bessel)
+    _, w_mean, w_std = _iteration_statistics(w_all.value, failed, bessel)
+    v_mean, v_std = v_mean * v_all.unit, v_std * v_all.unit
     return {
-        "v_mean": v_all.mean(axis=0),
-        "v_std":  v_all.std(axis=0),
-        "v_err":  v_true - v_all.mean(axis=0),
+        "v_mean": v_mean,
+        "v_std":  v_std,
+        "v_err":  v_true - v_mean,
         "v_samples": v_all,
         "v_true":    v_true,
-        "w_mean": w_all.mean(axis=0),
-        "w_std":  w_all.std(axis=0),
+        "w_mean": w_mean * w_all.unit,
+        "w_std":  w_std * w_all.unit,
         "w_samples": w_all,
     }

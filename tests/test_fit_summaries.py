@@ -171,6 +171,33 @@ def test_bessel_correction_divides_by_n_minus_1():
     assert ratio[0, 0].value == pytest.approx(np.sqrt(3 / 2))
 
 
+def test_analyse_leaves_out_failed_fits_and_takes_the_bessel_correction():
+    velocities = np.array([10.0, 14.0, 9000.0, 12.0])  # km/s; the third fit failed
+    failed = np.array([False, False, True, False])[:, np.newaxis, np.newaxis]
+    centres = REST0.to_value(u.cm) * (1 + velocities / C_KMS)
+    fit_data = np.zeros((4, 1, 1, 4))
+    fit_data[:, 0, 0, 1] = centres
+    fit_data[:, 0, 0, 2] = (0.03 * u.AA).to_value(u.cm)
+    kept = velocities[~failed.ravel()]
+
+    plain = fitting.analyse(fit_data, 12 * u.km / u.s, REST0, failed=failed)
+    corrected = fitting.analyse(fit_data, 12 * u.km / u.s, REST0,
+                                FitConfig(bessel_correction=True), failed=failed)
+
+    assert plain["v_mean"].to_value(u.km / u.s)[0, 0] == pytest.approx(kept.mean())
+    assert plain["v_std"].to_value(u.km / u.s)[0, 0] == pytest.approx(kept.std())
+    assert corrected["v_std"].to_value(u.km / u.s)[0, 0] == pytest.approx(kept.std(ddof=1))
+    assert plain["v_err"].to_value(u.km / u.s)[0, 0] == pytest.approx(12 - kept.mean(),
+                                                                   abs=1e-6)
+    # Every iteration's value is still given, failed or not.
+    assert plain["v_samples"].shape == (4, 1, 1)
+    # Without flags every fit is kept, as before.
+    every = fitting.analyse(fit_data, 12 * u.km / u.s, REST0)
+    assert every["v_mean"].to_value(u.km / u.s)[0, 0] == pytest.approx(velocities.mean())
+    with pytest.raises(ValueError, match="one flag per fit"):
+        fitting.analyse(fit_data, 12 * u.km / u.s, REST0, failed=failed[:3])
+
+
 def test_intensity_spread_includes_peak_and_width_moving_together():
     """The spread comes from per-fit intensities, not per-parameter spreads.
 
