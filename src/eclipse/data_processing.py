@@ -255,9 +255,14 @@ def _spectral_grid(centres: np.ndarray, step: float, margin: int = 0) -> np.ndar
 
     The pixels run from the first wavelength in steps of `step` until past
     the last, as described in :func:`resample_spectra`, with `margin` more
-    at each end.
+    at each end. A span within a part in 1e9 of a whole number of steps is
+    taken as that number, so the grid has the same pixels whatever unit the
+    wavelengths and the step are in.
     """
-    grid = np.arange(centres.min(), centres.max() + step, step)
+    span = (centres.max() - centres.min()) / step
+    nearest = np.round(span)
+    steps = int(nearest) if abs(span - nearest) <= 1e-9 * max(nearest, 1.0) else int(np.ceil(span))
+    grid = centres.min() + step * np.arange(steps + 1)
     # Add pixels either side, without moving the grid, where a coarse
     # input's outermost intervals reach past the ends, or their light would
     # be lost. A reach under 1e-9 of a pixel is rounding.
