@@ -334,3 +334,49 @@ def test_no_emission_is_lost_at_densities_the_default_grid_did_not_reach(log_ne)
     wavelength_step = np.diff(lines["Fe12_195.1190"]["wl_grid"].to_value(u.cm))[0]
     expected = 1.0e-24 * 3 * 10.0 ** (2 * log_ne) * 1.0e8 / (4 * np.pi)
     assert intensity[0, 0] * wavelength_step == pytest.approx(expected, rel=1e-6)
+
+
+# ----------------------------------------------------------------------
+# Lines narrower than a velocity bin
+# ----------------------------------------------------------------------
+from eclipse.band import band_spectra  # noqa: E402
+from eclipse.synthesis import _line_as_band  # noqa: E402
+
+# Velocity bins and temperatures where the thermal width of Fe is a quarter
+# to two fifths of a bin, the first on the default 5 km/s bins.
+NARROW = [(5, 4.5), (10, 5.0), (20, 5.6), (30, 5.6), (30, 5.9)]
+
+
+@pytest.mark.parametrize("res, log_t", NARROW)
+def test_a_line_narrower_than_a_velocity_bin_keeps_its_light(res, log_t):
+    """Each bin holds the mean of the Gaussian over it, not its value at the centre."""
+    grid = velocity_grid(res * u.km / u.s, 300 * u.km / u.s)
+    em_tv = np.zeros((1, 1, 1, grid.size))
+    em_tv[0, 0, 0, grid.size // 2 + 3] = 1.0e27
+    goft = _one_line_goft(1, 1, 1)
+    goft["Fe12_195.1190"]["g"] = np.full((1, 1, 1), 1.0e-24)
+    synthesise_spectra(goft, em_tv, grid.to(u.cm / u.s), np.array([log_t]))
+    line = goft["Fe12_195.1190"]
+    step = np.diff(line["wl_grid"].to_value(u.cm)).mean()
+    assert line["si"][0, 0].sum() * step == pytest.approx(1.0e-24 * 1.0e27 / (4 * np.pi),
+                                                          rel=1e-9)
+
+
+@pytest.mark.parametrize("res, log_t", NARROW)
+def test_a_line_from_an_atmosphere_is_the_same_as_from_its_emission_measure(res, log_t):
+    """Plasma at rest has the same thermal width on both paths, so the spectra agree."""
+    shape = (3, 1, 1)
+    grid = velocity_grid(res * u.km / u.s, 300 * u.km / u.s)
+    logN_grid = np.array([8.0, 10.0])
+    goft = {"Fe12_195.1190": {"wl0": REST.to(u.cm), "atom": 26, "ion": 12,
+                              "g_tn": np.full((logN_grid.size, LOG_T.size), 1.0e-24),
+                              "hdf5_dbase_root": ""}}
+    lines, _, em_tv = synthesise_cubes(
+        np.full(shape, 10.0**log_t), np.full(shape, 1.0e9), np.zeros(shape), 1.0e8, goft,
+        LOG_T, logN_grid, grid, "z", np.float64)
+    line = lines["Fe12_195.1190"]
+    from_measure = band_spectra(
+        _line_as_band(goft["Fe12_195.1190"], LOG_T, logN_grid, "sun_coronal_2021_chianti"),
+        em_tv, 1.0e9, grid, line["wl_grid"], n_workers=1).to_value(INTENSITY_UNIT)
+    np.testing.assert_allclose(line["si"], from_measure, rtol=1e-9,
+                               atol=1e-12 * from_measure.max())

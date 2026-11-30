@@ -16,9 +16,10 @@ import dill
 import h5py
 from ndcube import NDCube
 from astropy.wcs import WCS
-from .utils import (element_data, proton_electron_ratio_once, require_uniform_grid, usable_cpus,
-                    velocity_centers_to_edges, velocity_grid, view_axis_and_side, view_name,
-                    OBSERVER_SIDE, VELOCITY_CONVENTION)
+from .utils import (_bin_edges, element_data, proton_electron_ratio_once, require_uniform_grid,
+                    usable_cpus, velocity_centers_to_edges, velocity_grid, view_axis_and_side,
+                    view_name, OBSERVER_SIDE, VELOCITY_CONVENTION)
+from .sampling import points_onto_pixels
 from .synthesis_file import (SpectralLine, Synthesis, _pixel_edges, _to_length, write_line_cubes,
                              write_synthesis)
 from .emission_measure import (EmissionMeasure, _read_emission_measure, is_emission_measure_file,
@@ -1056,8 +1057,10 @@ def synthesise_spectra(
 
     Each temperature and velocity bin adds a Gaussian of that temperature's
     thermal width, shifted by that velocity and scaled by the emission
-    measure times G. The spectra are stored in each line's entry of `goft`
-    as `si`, in erg / (s cm2 sr cm), on the wavelengths `wl_grid`, which are
+    measure times G. The Gaussians are integrated over the wavelength bins,
+    so no light is lost at any spacing. The spectra are stored in each
+    line's entry of `goft` as `si`, the mean over each bin in
+    erg / (s cm2 sr cm), on the wavelengths `wl_grid`, which are
     `lambda_0 (1 + v / c)` on the velocity grid.
 
     Parameters
@@ -1093,10 +1096,12 @@ def _spectral_velocity_grid(vel_grid) -> u.Quantity:
 
 def _line_profiles(data: dict, vel_grid: u.Quantity, logT_grid: np.ndarray) -> np.ndarray:
     """
-    Normalised Gaussian of each temperature and velocity bin, in 1/cm.
+    Thermal profile of each temperature and velocity bin, in 1/cm.
 
-    On the line's wavelengths `data["wl_grid"]`, shape (temperatures,
-    velocities, wavelengths).
+    Each is a Gaussian of the temperature's thermal width at the velocity's
+    Doppler-shifted wavelength, averaged over each bin of the line's
+    wavelengths `data["wl_grid"]`, so its light is kept whatever the bin
+    size. Shape (temperatures, velocities, wavelengths).
     """
     kb = const.k_B.cgs.value
     c_cm_s = const.c.cgs.value
@@ -1112,10 +1117,12 @@ def _line_profiles(data: dict, vel_grid: u.Quantity, logT_grid: np.ndarray) -> n
     # Doppler-shifted center for each v-bin: (nv,)
     lam_cent = wl0 * (1 + vel_grid.value / c_cm_s)
 
-    # Build phi(T,v,lambda) as (nT,nv,n_lambda)
-    delta = wl_grid[None, None, :] - lam_cent[None, :, None]
-    phi = np.exp(-0.5 * (delta / sigma_T[:, None, None]) ** 2)
-    phi /= sigma_T[:, None, None] * np.sqrt(2 * np.pi)
+    # Each sample is the mean over its bin, as in onto_wavelength_bins and
+    # band_spectra, so the Gaussian is integrated over each bin.
+    edges = _bin_edges(wl_grid)
+    phi = np.empty((sigma_T.size, lam_cent.size, wl_grid.size))
+    for t, sigma in enumerate(sigma_T):
+        phi[t] = points_onto_pixels(lam_cent, edges, sigma).toarray().T / np.diff(edges)
     return phi
 
 
