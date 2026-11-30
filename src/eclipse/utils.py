@@ -704,6 +704,57 @@ def _get_software_version() -> str:
         return "unknown"
 
 
+def _canonical_form(val):
+    """
+    Value in a form that does not depend on the unit it is given in.
+
+    A quantity becomes `(number, unit)`, in its unit reduced to SI base
+    units, with any pixels, photons, electrons or DN kept as they are. So
+    `40 * u.s` and `40000 * u.ms` both give `(40.0, s)`, and photons per
+    cm2 and per m2 are told apart. A temperature is in kelvin, through the
+    temperature equivalency, and a dimensionless quantity is a plain number.
+    Anything else is returned as it is.
+    """
+    if not isinstance(val, u.Quantity):
+        return val
+    if val.unit.is_equivalent(u.K, equivalencies=u.temperature()):
+        return float(val.to_value(u.K, equivalencies=u.temperature())), u.K
+    decomposed = val.unit.decompose()
+    unit = u.CompositeUnit(1, decomposed.bases, decomposed.powers)
+    value = float(val.to_value(unit))
+    if unit == u.dimensionless_unscaled:
+        return value
+    return value, unit
+
+
+def _same_form(one, other) -> bool:
+    """
+    Whether two values from `_canonical_form` are the same setting.
+
+    Numbers match to a part in 1e9, the tolerance
+    `get_results_for_combination` matches settings to, so two values it
+    could not tell apart are not both run, and a temperature in Celsius
+    matches the same one in kelvin despite rounding.
+    """
+    def is_quantity(form):
+        return (isinstance(form, tuple) and len(form) == 2
+                and isinstance(form[1], u.UnitBase))
+
+    def is_number(form):
+        return (isinstance(form, (int, float, np.integer, np.floating))
+                and not isinstance(form, (bool, np.bool_)))
+
+    if is_quantity(one) and is_quantity(other):
+        if one[1] != other[1]:
+            return False
+        one, other = one[0], other[0]
+    elif is_quantity(one) or is_quantity(other):
+        return False
+    if is_number(one) and is_number(other):
+        return bool(np.isclose(one, other, rtol=1e-9, atol=0.0))
+    return bool(one == other)
+
+
 def deduplicate_list(param_list, param_name):
     """
     Parameter values without duplicates, with a warning if there were any.
@@ -720,27 +771,17 @@ def deduplicate_list(param_list, param_name):
     list
         Values without duplicates, in their original order.
     """
-    seen = set()
+    seen = []
     deduplicated = []
     duplicates_found = False
 
     for item in param_list:
-        if hasattr(item, "unit"):
-            try:
-                key = float(item.si.value)
-            except Exception:
-                try:
-                    key = float(item.to(u.K, equivalencies=u.temperature()).value)
-                except Exception:
-                    key = float(item.value)
-        else:
-            key = item
-
-        if key not in seen:
-            seen.add(key)
-            deduplicated.append(item)
-        else:
+        form = _canonical_form(item)
+        if any(_same_form(form, other) for other in seen):
             duplicates_found = True
+        else:
+            seen.append(form)
+            deduplicated.append(item)
 
     if duplicates_found:
         warnings.warn(
@@ -865,18 +906,13 @@ def _to_canonical_scalar(val):
     """
     Value as a plain scalar, for comparing parameters.
 
-    Quantities become their SI value, so `40 * u.s` and `40000 * u.ms` both
-    give 40.0. Offset units such as Celsius are converted to Kelvin first.
+    Quantities become their value in SI base units, so `40 * u.s` and
+    `40000 * u.ms` both give 40.0. Pixels, photons, electrons and DN are
+    kept as they are, so `1 photon / cm2` gives 1e4. Offset units such as
+    Celsius are converted to Kelvin first.
     """
-    if not hasattr(val, "unit"):
-        return val
-    try:
-        return float(val.si.value)
-    except Exception:
-        try:
-            return float(val.to(u.K, equivalencies=u.temperature()).value)
-        except Exception:
-            return float(val.value)
+    form = _canonical_form(val)
+    return form[0] if isinstance(val, u.Quantity) and isinstance(form, tuple) else form
 
 
 def _params_to_key(params: dict) -> tuple:
