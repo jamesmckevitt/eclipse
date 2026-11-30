@@ -613,3 +613,24 @@ def test_a_frame_without_a_synthesis_file_is_made_from_the_default_one(tmp_path,
     # The file the observation reads when the run names none.
     assert taken["args"] == (Path(DEFAULT_SYNTHESIS_FILE),)
 
+
+@pytest.mark.parametrize("change, message", [
+    ({"simulation": {"expos": "5 s", "slit_width": "0.3 arcsec"}}, "slit_width"),
+    ({"simulation": {"expos": 5}}, "expos"),
+    ({"n_iter": 0}, "n_iter"),
+    ({"detector": {"shutter": False}}, "shutter"),
+], ids=["slit_width", "expos", "n_iter", "shutter"])
+def test_a_bad_value_in_the_observation_is_found_before_the_synthesis(
+        tmp_path, monkeypatch, atmosphere, fake_synthesis, change, message):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match=message):
+        eclipse.run(_job(atmosphere, **change), name="job")
+    assert not fake_synthesis
+
+
+def test_a_setting_that_needs_the_synthesis_is_checked_when_it_is_observed(atmosphere):
+    # The observed line, which sets the pixels' width, is known once the synthesis is made.
+    check(_job(atmosphere, simulation={"expos": "5 s", "focal_plane_dispersion": True}), "job")
+    with pytest.raises(ValueError, match="wvl_res would be ignored"):
+        check(_job(atmosphere, simulation={"expos": "5 s", "focal_plane_dispersion": True},
+                   detector={"wvl_res": "16.8 mAngstrom/pix"}), "job")

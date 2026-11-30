@@ -462,7 +462,7 @@ def check(config: dict, name: str, steps: tuple = ("synthesise", "observe", "fra
 
 def _check(config: dict, name: str, steps: tuple) -> Optional[dict]:
     """`check`, returning the frame's settings if `steps` makes one, so they are read once."""
-    from .main import _validate_config_keys
+    from .main import _check_config, _validate_config_keys
 
     frame = None
 
@@ -484,8 +484,11 @@ def _check(config: dict, name: str, steps: tuple) -> Optional[dict]:
                 raise FileNotFoundError(
                     f"{key.replace('_', ' ').capitalize()} file not found: {source}")
     observed = observation_config(config, name)
-    # A frame reads the same sections as the observation.
-    if "observe" in steps or frame is not None:
+    if "observe" in steps:
+        # The values too, as the observation comes after the synthesis.
+        _check_config(observed, name, synthesis_made=not synthesises(config))
+    elif frame is not None:
+        # The frame reads the same sections.
         _validate_config_keys(observed, str(observed.get("instrument", "SWC")).upper())
     return frame
 
