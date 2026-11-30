@@ -10,7 +10,7 @@ import numpy as np
 import astropy.units as u
 import astropy.constants as const
 from ndcube import NDCube
-from scipy.optimize import curve_fit, least_squares, OptimizeWarning
+from scipy.optimize import brentq, curve_fit, least_squares, OptimizeWarning
 from joblib import Parallel, delayed, effective_n_jobs
 from tqdm import tqdm
 from .utils import (_fwhm_to_sigma, gaussian, multi_gaussian, pixel_mean_gaussians, tqdm_joblib,
@@ -799,7 +799,7 @@ def _fit_one_scipy_multi(wv_cm: np.ndarray, prof: np.ndarray,
     CM_TO_A = 1e8
 
     # Initial guess in cm
-    p0_full_cm = _guess_multi_params(wv_cm, prof, fit_config)
+    p0_full_cm = _guess_multi_params(wv_cm, prof, fit_config, poisson)
 
     # Centres and sigmas to Angstrom
     p0_full_A = p0_full_cm.copy()
@@ -954,10 +954,45 @@ def _build_parinfo(fit_config: FitConfig,
     return parinfo
 
 
+def _poisson_background_start(counts: np.ndarray, lines: np.ndarray) -> float:
+    """
+    Background that makes `counts` most likely on top of `lines`.
+
+    For counts d and lines c in each pixel, the Poisson likelihood of a flat
+    background b peaks where the sum of d / (c + b) equals the number of
+    pixels. The sum falls as b grows, and at the mean count it is at most
+    the number of pixels, so the root lies between zero and the mean. A
+    root below the mean times the float resolution is zero to the precision
+    of the arithmetic, and so is the background with no counts.
+    """
+    counts = np.asarray(counts, dtype=float)
+    mean = float(np.mean(counts))
+    if not mean > 0:
+        return 0.0
+
+    def excess(back):
+        return float(np.sum(counts / (lines + back))) - counts.size
+
+    low = mean * np.finfo(float).eps
+    if excess(low) <= 0:
+        return 0.0
+    return float(brentq(excess, low, mean))
+
+
 def _guess_multi_params(wv: np.ndarray, prof: np.ndarray,
-                        fit_config: FitConfig) -> np.ndarray:
+                        fit_config: FitConfig, poisson: bool = False) -> np.ndarray:
     """
     Initial guess for the full parameter vector.
+
+    The lines are found above the spectrum's minimum, so that every line
+    shows above it in a crowded window, and the background starts there.
+
+    With `poisson`, the spectrum is counts. Their minimum is usually zero,
+    the lower bound of the background in a Poisson fit, and a model near
+    zero where photons arrived has almost no likelihood. From there, most
+    fits of Fe XII 195.119 and 195.179 end in a worse minimum, often with
+    a component outside the window. The background then starts at its most
+    likely value under the starting lines (:func:`_poisson_background_start`).
 
     Only the finite pixels are used. A spectrum with no finite pixel starts
     at zero peak and background.
@@ -1074,6 +1109,10 @@ def _guess_multi_params(wv: np.ndarray, prof: np.ndarray,
         for offset, limits in ((1, comp.centre_limits()), (2, comp.sigma_limits())):
             if limits is not None:
                 full_guess[3 * i + offset] = np.clip(full_guess[3 * i + offset], *limits)
+    if poisson and finite.any():
+        lines = multi_gaussian(wv, *full_guess[:-1], 0.0,
+                               n_components=fit_config.n_components)
+        back = _poisson_background_start(prof, lines)
     full_guess[-1] = back
     return full_guess
 
@@ -1117,7 +1156,7 @@ def _fit_one_multi(wv: np.ndarray, prof: np.ndarray,
     converted back to absolute amplitudes, and whether the fit succeeded;
     see :func:`_mpfit_succeeded`.
     """
-    p0 = _guess_multi_params(wv, prof, fit_config)
+    p0 = _guess_multi_params(wv, prof, fit_config, poisson)
     p0_orig = p0.copy()
 
     # This spectrum's initial guesses
@@ -1407,7 +1446,7 @@ def fit_cube_gauss(signal_cube: NDCube, n_jobs: int = -1,
                                       pixel, sigma, poisson)
 
         def _start(wave, prof):
-            return _guess_multi_params(wave, prof, fit_config)
+            return _guess_multi_params(wave, prof, fit_config, poisson)
 
     def _fit_block(spec_block, unc_block, kept_block):
         results = np.empty((spec_block.shape[0], n_params))
