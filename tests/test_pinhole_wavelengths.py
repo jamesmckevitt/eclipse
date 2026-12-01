@@ -164,3 +164,15 @@ def test_a_pinhole_wavelength_must_be_a_wavelength(bad):
 def test_pinhole_wavelengths_must_match_the_sizes():
     with pytest.raises(ValueError, match="same length as pinhole_sizes"):
         _sim(pinhole_wavelengths=[FE12, FE10])
+
+
+def test_a_results_file_from_a_run_with_the_old_setting_reads_back_without_a_warning(tmp_path):
+    from eclipse.results_file import load_results, save_results
+    with pytest.warns(FutureWarning, match="pinhole_positions_spectral"):
+        sim = Simulation(enable_pinholes=True, pinhole_sizes=[20 * u.um],
+                         pinhole_positions=[0.5], pinhole_positions_spectral=[0.5])
+    path = save_results(tmp_path / "run.h5", {"instrument": "SWC", "sim": sim})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        read = load_results(path)
+    assert read["sim"].pinhole_positions_spectral == [0.5]

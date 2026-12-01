@@ -549,7 +549,11 @@ def _rebuild(cls, stored: dict, derived: dict, reading: _Reading):
                       f"{'it is' if len(gone) == 1 else 'they are'} left out."] = None
     arguments = {key: item for key, item in stored.items() if key in known}
     try:
-        obj = cls(**arguments)
+        with warnings.catch_warnings():
+            # A setting the run used that has been deprecated since is read
+            # back as it was, as the run cannot be changed.
+            warnings.simplefilter("ignore", FutureWarning)
+            obj = cls(**arguments)
     except (TypeError, ValueError, AttributeError) as error:
         reading.notes[f"The {cls.__name__} in the results file is not one this version of "
                       f"ECLIPSE would make ({error}), so it is rebuilt as it was stored, "
