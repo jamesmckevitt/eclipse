@@ -23,13 +23,13 @@ A [frame file](../files/frame.md) in `run/result/`
 </div>
 </div>
 
-A full-CCD frame is what the SW camera reads out at one slit position, from both CCDs, with prescan and overscan. It holds the spectra of a synthesis file.
+On this page you will make a full-CCD frame. This is what the SW camera reads out at one slit position, from both CCDs, with prescan and overscan. The frame holds the spectra of a synthesis file.
 
 ![On the left, Fe XII 195.12 over the active region, with the slit and its fiducials marked; on the right, what both CCDs read out at that slit position](../images/example-slit-and-frame.png)
 
 ## From an MHD simulation { data-routes="mhd" }
 
-Write a [run file](../run-files.md#a-full-ccd-frame) with an `atmosphere` and a `frame:` section, such as `slit_core.yaml`:
+To make a frame from your simulation, write a [run file](../run-files.md#a-full-ccd-frame) with an `atmosphere` and a `frame:` section. Here we call it `slit_core.yaml`:
 
 ```yaml
 instrument: SWC
@@ -46,15 +46,17 @@ frame:
   continuum: True
 ```
 
+Then make the frame:
+
 ```bash
 eclipse frame slit_core.yaml
 ```
 
-This synthesises the band under the slit and writes `run/result/slit_core_frame.h5`. The band's lines take a few hours the first time, and are kept in a [band lines file](../files/band-lines.md). An `emission_measure` works [the same way](../emission/dem.md#a-full-ccd-frame).
+This synthesises the band under the slit and writes the frame to `run/result/slit_core_frame.h5`. The first time, working out the band's lines takes a few hours. They are then kept in a [band lines file](../files/band-lines.md). An `emission_measure` works [the same way](../emission/dem.md#a-full-ccd-frame).
 
 ## From your own spectra { data-routes="spectra" }
 
-With a `synthesis_file`, the frame holds that file's spectra as they are:
+If you have your own spectra, name them with `synthesis_file` instead. The frame then holds that file's spectra as they are:
 
 ```yaml
 instrument: SWC
@@ -69,16 +71,18 @@ frame:
 
 ## The band's spectrum { data-routes="mhd dem" }
 
-`synthesise-spectra --band` synthesises every line between two wavelengths as one spectrum. `--image-x` keeps a strip of the image, which otherwise can take tens of gigabytes:
+You can also synthesise the band yourself. `synthesise-spectra --band` synthesises every line between two wavelengths as one spectrum. The whole image can take tens of gigabytes, so `--image-x` keeps only a strip of it:
 
 ```bash
 synthesise-spectra --atmosphere muram_ar_1160000.h5 --continuum \
   --band "169 Angstrom" "213.5 Angstrom" --image-x "-1 Mm" "1 Mm"
 ```
 
-Set `--vel-lim` wide enough for the fastest flows.
+Make sure `--vel-lim` is wide enough for the fastest flows.
 
 ## From Python
+
+In Python, `full_ccd_frame` makes a frame and `write_full_frame` writes it:
 
 ```python
 import astropy.units as u
@@ -89,13 +93,15 @@ frame = full_ccd_frame("run/input/muram_ar_band.h5", slit_position=0 * u.arcsec,
 write_full_frame(frame, "frame.h5")
 ```
 
-`sim=Simulation(...)` takes the slit width, PSF, noise and stray light from a `Simulation` instead.
+To take the slit width, PSF, noise and stray light from a `Simulation` instead, pass `sim=Simulation(...)`.
 
-`vis_sl` adds visible stray light, in photons per second per cm2 before the filter, as `simulation.vis_sl` does in a run. It falls evenly on every pixel of the rows the baffle leaves lit, 170.0 to 212.3 Angstrom, during the exposure. Without a shutter it also falls on each pixel while the CCD is cleared and read out, and is carried down the columns with the EUV light. Each detected visible photon frees one electron. The stray light is in the DN, but not in `photons` or the photon wavelengths, which hold the EUV light.
+`vis_sl` adds visible stray light, in photons per second per cm2 before the filter, just as `simulation.vis_sl` does in a run. During the exposure it falls evenly on every pixel of the rows the baffle leaves lit, from 170.0 to 212.3 Angstrom. Without a shutter, it also falls on each pixel while the CCD is cleared and read out, and is carried down the columns with the EUV light. Each detected visible photon frees one electron. The stray light is in the DN. It is not in `photons` or the photon wavelengths, which hold only the EUV light.
 
-`windows=[(400, 520)]` reads only those rows, which shortens the read-out and its smear. `windows_from_wavelengths` in `eclipse.readout` gives the rows of wavelength ranges. To compare two frames that differ only in their light, such as with and without the shutter, give both `common_random_numbers=True` and seed NumPy with the same value before each.
+To read out only some rows, give them as `windows=[(400, 520)]`. This shortens the read-out and its smear. `windows_from_wavelengths` in `eclipse.readout` gives the rows that cover ranges of wavelength. To compare two frames that differ only in their light, such as with and without the shutter, give both `common_random_numbers=True`. Then seed NumPy with the same value before each one.
 
 ## How a frame differs from a simulated observation
+
+A full-CCD frame and a simulated observation model the instrument in slightly different ways:
 
 | Effect | `eclipse` run | Full-CCD frame |
 | --- | --- | --- |
