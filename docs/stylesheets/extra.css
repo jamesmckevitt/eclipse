@@ -19,3 +19,7 @@
 .md-typeset a.zoom:hover .zoom-mark svg { transform: scale(1.15); }
 .zoom-view { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 2rem; background: rgba(0, 0, 0, 0.85); cursor: zoom-out; }
 .zoom-view img { max-width: 100%; max-height: 100%; background: #fff; }
+
+/* The version menu in the header takes the place of the Read the Docs flyout.
+   Older versions have no menu and keep the flyout. */
+readthedocs-flyout { display: none; }
