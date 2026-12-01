@@ -1,6 +1,6 @@
 # Dark current
 
-The dark current of each CCD against its temperature, set by `ccd_temperature`.
+This example plots the dark current of each CCD against its temperature, which you set with `ccd_temperature`.
 
 ```python
 --8<-- "docs/gallery/dark_current.py"

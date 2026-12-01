@@ -1,6 +1,6 @@
 # Slit width
 
-A line through each slit, without noise. A wider slit lets in more light, and its image on the detector widens the line.
+This example shows a line through each slit, without noise. A wider slit lets in more light, and its image on the detector makes the line wider.
 
 ```python
 --8<-- "docs/gallery/slit_width.py"
