@@ -23,7 +23,7 @@ A [results file](../files/results.md), with a cube of the raster
 </div>
 </div>
 
-In a raster each exposure sees the next strip along, a little later; in a sit-and-stare it sees the same strip each time. ECLIPSE observes a time series of atmosphere files this way, synthesising only the columns under the slit from the snapshots each exposure overlaps. A series of [synthesis files](#from-synthesis-files) works too.
+On this page you will observe a time series as a raster or a sit-and-stare. In a raster, each exposure sees the next strip along, a little later. In a sit-and-stare, it sees the same strip each time. ECLIPSE observes a time series of atmosphere files in either way. It synthesises only the columns under the slit, from the snapshots each exposure overlaps. A series of [synthesis files](#from-synthesis-files) works too. This run file makes a raster of 20 steps:
 
 ```yaml
 instrument: SWC
@@ -45,15 +45,15 @@ simulation:
   psf: True
 ```
 
-The rest is as for [a single snapshot](simulate.md).
+The other settings are the same as for [a single snapshot](simulate.md).
 
 ## The files { data-routes="mhd" }
 
-`atmosphere_series` is a glob pattern or a list of files on the same grid, each with a `time` and a `velocity_z`. Each snapshot lasts until the next one; the last lasts as long as the gap before it.
+`atmosphere_series` is a glob pattern or a list of files. They must be on the same grid, and each needs a `time` and a `velocity_z`. Each snapshot lasts until the next one. The last one lasts as long as the gap before it.
 
 ## The synthesis { data-routes="mhd" }
 
-The view is from above, and the slit picks the columns. The `synthesis:` section takes:
+The atmosphere is seen from above, and the slit picks out the columns. The `synthesis:` section takes these settings:
 
 | Key | Meaning | Default |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ The view is from above, and the slit picks the columns. The `synthesis:` section
 
 ## From synthesis files
 
-`synthesis_series` gives one [synthesis file](../files/synthesis.md) per snapshot, from ECLIPSE or another code, in place of `atmosphere_series`:
+If you already have spectra, give `synthesis_series` in place of `atmosphere_series`. It names one [synthesis file](../files/synthesis.md) per snapshot, from ECLIPSE or another code:
 
 ```yaml
 instrument: SWC
@@ -83,9 +83,11 @@ simulation:
   psf: True
 ```
 
-Each file needs a `time`, and all must share the view, the pixels and the observed window's wavelengths. The result is the same as from the atmosphere files.
+Each file needs a `time`. All the files must share the view, the pixels and the wavelengths of the observed window. You get the same result as from the atmosphere files.
 
 ## The observing plan
+
+The `raster:` section describes the observing plan:
 
 | Key | Meaning | Default |
 | --- | --- | --- |
@@ -97,8 +99,8 @@ Each file needs a `time`, and all must share the view, the pixels and the observ
 | `centre` | Heliocentric x of the raster's centre, as a length | the middle |
 | `direction` | `increasing` or `decreasing` x | `increasing` |
 
-Each repeat is a separate result, picked out with `get_results_for_combination(results, **{"raster.repeat": 2, ...})`.
+Each repeat gives a separate result. You can pick one out with `get_results_for_combination(results, **{"raster.repeat": 2, ...})`.
 
 ## What each exposure sees
 
-An exposure averages the columns under the slit, weighted by how much of the slit each covers, and the snapshots it spans, weighted by time. Snapshots are not interpolated. The results file keeps one column per exposure, under `raster`.
+An exposure averages the columns under the slit, each weighted by how much of the slit it covers. It also averages the snapshots it spans, weighted by time. Snapshots are not interpolated. The results file keeps one column per exposure, under `raster`.

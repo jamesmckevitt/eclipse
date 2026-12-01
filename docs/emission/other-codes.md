@@ -23,9 +23,11 @@ A [synthesis file](../files/synthesis.md)
 </div>
 </div>
 
-Write your code's spectra as a [synthesis file](../files/synthesis.md). ECLIPSE then observes it as a [single snapshot](../observe/simulate.md), as a [time series](../observe/rasters.md#from-synthesis-files) with one file per snapshot, or in a [full-CCD frame](../observe/full-ccd-frames.md#from-your-own-spectra).
+On this page you will write your code's spectra as a [synthesis file](../files/synthesis.md). ECLIPSE can then observe it as a [single snapshot](../observe/simulate.md), as a [time series](../observe/rasters.md#from-synthesis-files) with one file per snapshot, or in a [full-CCD frame](../observe/full-ccd-frames.md#from-your-own-spectra).
 
 ## Writing one
+
+To write a synthesis file, put your spectra in a `Synthesis` and pass it to `write_synthesis`:
 
 ```python
 import astropy.units as u
@@ -46,13 +48,13 @@ synthesis = Synthesis(
 write_synthesis(synthesis, "my_code.h5")
 ```
 
-The intensity can be in any unit of spectral radiance, and the wavelengths need not be evenly spaced. x runs across the slit and y along it, as lengths on the Sun or angles from 1 AU. An entry can be a whole window with its blends, [fitted](../observe/fitting.md) together.
+The intensity can be in any unit of spectral radiance, and the wavelengths need not be evenly spaced. x runs across the slit and y along it. Both can be lengths on the Sun or angles seen from 1 AU. An entry can hold a whole window with its blends, which are then [fitted](../observe/fitting.md) together.
 
 ## Worked example with FoMo
 
-[FoMo](https://github.com/TomVeeDee/FoMo) ([Van Doorsselaere et al. 2016](https://doi.org/10.3389/fspas.2016.00004)) synthesises optically thin lines from an MHD simulation, from any viewing angle.
+[FoMo](https://github.com/TomVeeDee/FoMo) ([Van Doorsselaere et al. 2016](https://doi.org/10.3389/fspas.2016.00004)) synthesises optically thin lines from an MHD simulation, seen from any angle. Here we turn its output into a synthesis file.
 
-Make the FoMo synthesis:
+First, make the FoMo synthesis:
 
 ```cpp
 Object.setchiantifile("chiantitables/goft_table_fe_12_0195_abco.dat");
@@ -62,7 +64,7 @@ Object.setresolution(128, 128, 2000, 121, 600000);
 Object.render(0, M_PI);  // the viewing angles l and b: down from above, for a box with z up
 ```
 
-A window of 600000 m/s reaches 300 km/s on both sides of the line, and 121 wavelengths put the points 5 km/s apart.
+The window of 600000 m/s reaches 300 km/s on both sides of the line. With 121 wavelengths, the points are 5 km/s apart.
 
 Then write it as a synthesis file:
 
@@ -125,13 +127,13 @@ synthesis = fomo_synthesis("fomo-output.txt", x_pixel=128, y_pixel=128, lambda_p
 write_synthesis(synthesis, "fomo.h5")
 ```
 
-`read_fomo` reads FoMo's text or binary output, gzipped or not. Observe it with `synthesis_file: ./fomo.h5`.
+`read_fomo` reads FoMo's text or binary output, gzipped or not. To observe the result, give `synthesis_file: ./fomo.h5` in your run file.
 
 ## Worked example with PINTofALE
 
-[PINTofALE](https://hea-www.harvard.edu/PINTofALE/) ([Kashyap & Drake 2000](https://ui.adsabs.harvard.edu/abs/2000BASI...28..475K)) gives one intensity per line for a DEM. To observe a DEM with ECLIPSE's own atomic data, use the [DEM route](dem.md) instead. To keep PINTofALE's, turn its lines into a synthesis file.
+[PINTofALE](https://hea-www.harvard.edu/PINTofALE/) ([Kashyap & Drake 2000](https://ui.adsabs.harvard.edu/abs/2000BASI...28..475K)) gives one intensity per line for a DEM. If you want to observe a DEM with ECLIPSE's own atomic data, use the [DEM route](dem.md) instead. To keep PINTofALE's, turn its lines into a synthesis file, as we do here.
 
-In IDL, with PINTofALE set up as usual:
+First, work out the intensity of every line in the window in IDL, with PINTofALE set up as usual:
 
 ```idl
 ; Every line in the window, with its ion balance, at n_e = 1e9 cm^-3
@@ -145,9 +147,9 @@ flx = lineflx(ff, 10d^logT, abs(wvl), Z, DEM=dem, /temp, abund=getabund('schmelz
 save, file='pintofale_lines.sav', wvl, flx, Z, logT, ff, dem
 ```
 
-`/temp` gives the DEM per kelvin; without it LINEFLX takes it per unit natural log of T.
+`/temp` gives the DEM per kelvin. Without it, LINEFLX takes the DEM per unit natural log of T.
 
-Then in Python:
+Then, in Python, spread each line over a fine wavelength grid and write the result as a synthesis file:
 
 ```python
 import astropy.constants as const
@@ -203,4 +205,4 @@ synthesis = Synthesis(
 write_synthesis(synthesis, "pintofale.h5")
 ```
 
-Observe it with `synthesis_file: ./pintofale.h5`.
+To observe it, give `synthesis_file: ./pintofale.h5` in your run file.

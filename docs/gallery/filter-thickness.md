@@ -1,6 +1,6 @@
 # Filter thickness
 
-The effective area with a thinner and a thicker aluminium filter than the default 1485 Angstrom.
+This example shows the effective area with a thinner and a thicker aluminium filter than the default 1485 Angstrom.
 
 ```python
 --8<-- "docs/gallery/filter_thickness.py"

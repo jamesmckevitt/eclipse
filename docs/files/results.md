@@ -1,6 +1,6 @@
 # Results files
 
-`eclipse` writes its results to `run/result/<config name>.h5`. They include:
+This page describes the results file that `eclipse` writes to `run/result/<config name>.h5`. It holds:
 
 - The first iteration's signals, in DN and in photons
 - Each fitted component's first fit in each pixel, by name, with the mean and standard deviation of its intensity, velocity and width over the iterations, and the number of fits that failed
@@ -10,4 +10,4 @@
 - The settings (`Detector`, `Telescope`, `Simulation`) of each combination
 - The version of ECLIPSE and the git commit that made them
 
-Read them with `load_instrument_response_results`, as described in [Analysing an observation](../analyse/observation.md).
+To read the results, use `load_instrument_response_results`, as [Analysing an observation](../analyse/observation.md) shows.

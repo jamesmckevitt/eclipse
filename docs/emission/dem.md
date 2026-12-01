@@ -23,9 +23,11 @@ A [synthesis file](../files/synthesis.md) in `run/input/`
 </div>
 </div>
 
-A differential emission measure (DEM) says how much plasma there is at each temperature, such as from an inversion of observations. A velocity DEM (VDEM) also splits it by line-of-sight velocity. ECLIPSE synthesises the lines either emits, taking the plasma to be optically thin.
+On this page you will synthesise spectra from a DEM or a VDEM. A differential emission measure (DEM) says how much plasma there is at each temperature, such as from an inversion of observations. A velocity DEM (VDEM) also splits it by line-of-sight velocity. ECLIPSE synthesises the lines either one emits, taking the plasma to be optically thin.
 
 ## Writing an emission measure file
+
+First, write your DEM as an emission measure file:
 
 ```python
 import numpy as np
@@ -49,11 +51,11 @@ measure = EmissionMeasure(
 write_emission_measure(measure, "dem.h5")
 ```
 
-The temperatures are bin centres, evenly spaced in log10(T). [Files](../files/emission-measure.md) gives the file's layout.
+The temperatures are the centres of the bins, evenly spaced in log10(T). [Files](../files/emission-measure.md) gives the file's layout.
 
 ## Synthesising and observing it
 
-A [run file](../run-files.md) names it with `emission_measure` in place of `atmosphere`:
+To synthesise and observe it, name it with `emission_measure` in a [run file](../run-files.md), in place of `atmosphere`:
 
 ```yaml
 instrument: EIS
@@ -70,15 +72,17 @@ simulation:
   psf: False
 ```
 
+Then run it:
+
 ```bash
 eclipse run dem.yaml
 ```
 
-The contribution functions are taken at `electron_density`, or at each temperature's density for a `pressure` such as `1e15 K cm-3`. A density in the file, shaped `(y, x)` or `(y, x, temperature)`, is used if neither is given.
+The contribution functions are taken at the `electron_density` you give. If you give a `pressure` instead, such as `1e15 K cm-3`, they are taken at each temperature's density. If you give neither, ECLIPSE uses a density from the file, shaped `(y, x)` or `(y, x, temperature)`.
 
 ## With velocities (a VDEM)
 
-A VDEM has a `velocity`, the centres of its velocity bins, and an emission measure with one more axis:
+For a VDEM, give the centres of its velocity bins as `velocity`. The emission measure then has one more axis:
 
 ```python
 # vdem: your emission measure in cm^-5, shaped (y, x, temperature, velocity)
@@ -91,11 +95,11 @@ measure = EmissionMeasure(
 )
 ```
 
-The velocities are bulk motions only, positive away from the observer. The synthesis adds the thermal width. Set `vel_lim` in the `synthesis:` section wide enough for the fastest plasma.
+The velocities are bulk motions only, positive away from the observer. The synthesis adds the thermal width. Make sure `vel_lim` in the `synthesis:` section is wide enough for your fastest plasma.
 
 ## A full-CCD frame
 
-A run file with an `emission_measure` and a `frame:` section makes a [full-CCD frame](../observe/full-ccd-frames.md) from it, as from an atmosphere:
+You can also make a [full-CCD frame](../observe/full-ccd-frames.md) from an emission measure, just as from an atmosphere. Add a `frame:` section to the run file and run:
 
 ```bash
 eclipse frame dem.yaml

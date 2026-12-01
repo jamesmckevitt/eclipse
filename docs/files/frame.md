@@ -1,6 +1,6 @@
 # Frame files
 
-`write_full_frame` writes a [full-CCD frame](../observe/full-ccd-frames.md). Its root has a `format` attribute of `eclipse-full-ccd-frame` and these attributes:
+This page describes the file that `write_full_frame` writes for a [full-CCD frame](../observe/full-ccd-frames.md). Its root has a `format` attribute of `eclipse-full-ccd-frame`, and these attributes:
 
 | Attribute | Value |
 | --- | --- |
@@ -15,7 +15,7 @@
 
 The root's `spectra` dataset names the entries of the synthesis file that the frame holds.
 
-A group for each CCD, `left` and `right`, holds these datasets, each with a `unit` attribute:
+There is a group for each CCD, `left` and `right`. Each group holds these datasets, with a `unit` attribute on each:
 
 | Dataset | Shape | What it holds |
 | --- | --- | --- |
@@ -26,4 +26,4 @@ A group for each CCD, `left` and `right`, holds these datasets, each with a `uni
 | `field_angle` | `(n_columns,)` | The angle along the slit of each column, in arcsec from the slit's centre, positive towards solar north in nominal observations |
 | `photon_wavelength`, `photon_rms_wavelength` | `(n_rows + parallel_overscan_rows, n_columns)` | The wavelengths of the mean and root mean square energies of each pixel's EUV photons |
 
-Each row of `dn` is, in order, the left output's prescan, the first half of the image, the left output's overscan, the right output's overscan, the second half of the image and the right output's prescan. The columns count from the left output, so on the left CCD they run from the north end of the slit, and on the right CCD from the south end.
+Each row of `dn` holds, in order, the left output's prescan, the first half of the image, the left output's overscan, the right output's overscan, the second half of the image and the right output's prescan. The columns count from the left output. On the left CCD they run from the north end of the slit, and on the right CCD from the south end.

@@ -23,9 +23,11 @@ A [results file](../files/results.md) in `run/result/`
 </div>
 </div>
 
-ECLIPSE passes the spectra through the telescope and detector, adds noise, and fits the result as you would real data. It repeats this many times, a Monte Carlo simulation, to give the spread of the fitted intensities, velocities and widths.
+On this page you will simulate an observation of your spectra. ECLIPSE passes them through the telescope and the detector, adds noise, and fits the result as you would fit real data. It does this many times over in a Monte Carlo simulation, which gives you the spread of the fitted intensities, velocities and widths.
 
 ## Running it
+
+To observe a synthesis, give its run file to `eclipse run`:
 
 ```bash
 eclipse run ./run/input/muram_ar_sweep.yaml
@@ -35,7 +37,7 @@ The results go to `run/result/muram_ar_sweep.h5`.
 
 ## The run file
 
-The top level names the instrument, the input and the iterations. The instrument goes in `simulation`, `detector`, `telescope` and `filter`, and the fit in `fitting`. [Run file settings](../reference/run-file-settings.md) lists every setting. This one observes the [worked example](../worked-example.ipynb)'s active region:
+The top level names the instrument, the input and the number of iterations. The instrument goes in the `simulation`, `detector`, `telescope` and `filter` sections, and the fit in `fitting`. [Run file settings](../reference/run-file-settings.md) lists every setting. This run file observes the [worked example](../worked-example.ipynb)'s active region:
 
 ```yaml
 instrument: SWC
@@ -77,15 +79,15 @@ fitting:
       tie_width: 0
 ```
 
-A list of values is swept, and every combination is run, here eight. At the top level only `offchip_bin_slit` sweeps, and `psf_params`, `psf_slit_width`, `fiducial_centres` and `fiducial_lengths` take one value. Four of the combinations, as the velocity's standard deviation over the iterations:
+If you give a setting a list of values, ECLIPSE sweeps it and runs every combination, here eight. At the top level only `offchip_bin_slit` can be swept, and `psf_params`, `psf_slit_width`, `fiducial_centres` and `fiducial_lengths` take a single value. Here are four of the combinations, as the standard deviation of the velocity over the iterations:
 
 ![The velocity precision over the active region for the 0.2 and 0.4 arcsec slits, in 15 and 60 s exposures](../images/example-sweep.png)
 
-A setting outside its section, or a misspelt key, stops the run with an error.
+If a setting is outside its section, or a key is misspelt, the run stops with an error.
 
 ## A single intensity { data-routes="one" }
 
-ECLIPSE can also observe one Gaussian line of known total intensity, given in the run file in place of a synthesis file. All the scatter in the results then comes from the instrument, which suits uncertainty budgets, and there is no synthesis, so it is fast.
+ECLIPSE can also observe one Gaussian line of known total intensity, which you give in the run file in place of a synthesis file. All the scatter in the results then comes from the instrument, so this suits uncertainty budgets. It is also fast, because there is no synthesis. The line goes at the top level:
 
 ```yaml
 instrument: SWC
@@ -102,25 +104,27 @@ simulation:
   psf: True
 ```
 
+You run it in the same way:
+
 ```bash
 eclipse run configs/uniform.yaml
 ```
 
-The velocity's standard deviation over the iterations:
+This gives the standard deviation of the velocity over the iterations:
 
 ![Velocity precision against exposure time for the 0.2 and 0.4 arcsec slits](../images/example-uniform.png)
 
-With `psf: True` the line is blurred in wavelength only, as it is the same all along the slit. [Off-chip binning](#off-chip-slit-binning) works here too.
+With `psf: True` the line is blurred in wavelength only, because it is the same all along the slit. [Off-chip binning](#off-chip-slit-binning) works here too.
 
 ## Off-chip slit binning
 
-`offchip_bin_slit` adds `n` pixels along the slit after read-out, raising the signal to noise by about `sqrt(n)` at the cost of resolution.
+`offchip_bin_slit` adds `n` pixels along the slit after they are read out. This raises the signal to noise by about `sqrt(n)`, at the cost of resolution. To compare binnings, sweep it:
 
 ```yaml
 offchip_bin_slit: [1, 2, 4]
 ```
 
-With the 0.4 arcsec slit and 60 s, binning two takes the median precision from 4.0 to 2.8 km/s:
+With the 0.4 arcsec slit and 60 s exposures, binning two pixels takes the median precision from 4.0 to 2.8 km/s:
 
 ![The velocity precision over the active region without binning and with two pixels binned](../images/example-binning.png)
 
@@ -135,6 +139,6 @@ simulation:
 n_iter: 1
 ```
 
-The fitted velocity in a quiet part of the active region, with `noise: [False, True]`:
+Here is the fitted velocity in a quiet part of the active region, with `noise: [False, True]`:
 
 ![The fitted Doppler velocity in a quiet part of the active region, without and with noise](../images/example-noise.png)

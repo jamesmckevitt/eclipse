@@ -15,7 +15,7 @@ ECLIPSE is a SunPy affiliated package ([review](https://github.com/sunpy/sunpy.o
 
 **E**mission **C**alculation and **Li**ne **P**rediction for **S**OLAR-C **E**UVST
 
-ECLIPSE predicts what the EUV spectrograph EUVST on SOLAR-C will measure, and how precisely, from a model of the solar atmosphere or from spectra you have made yourself. It also models Hinode/EIS.
+ECLIPSE predicts what the EUV spectrograph EUVST on SOLAR-C will measure, and how precisely. You can start from a model of the solar atmosphere, or from spectra you have made yourself. ECLIPSE also models Hinode/EIS.
 
 The instrument model will be updated as EUVST is built, tested and commissioned.
 

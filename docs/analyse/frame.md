@@ -18,11 +18,11 @@ The spectrum of the whole band, as the camera records it
 </div>
 </div>
 
-`dn` holds the frame as it is read out, with the prescan and overscan of each output, and `rate` holds the photons reaching each pixel. A [frame file](../files/frame.md) keeps both.
+On this page you will look inside a full-CCD frame and plot the spectrum of the whole band. A frame's `dn` holds the frame as it is read out, with the prescan and overscan of each output. Its `rate` holds the photons reaching each pixel. A [frame file](../files/frame.md) keeps both.
 
 ## What a frame holds
 
-For each CCD, `"left"` and `"right"`:
+A frame holds these for each CCD, `"left"` and `"right"`:
 
 - `rate`: EUV photons per second reaching each image pixel
 - `photons`: EUV photons in each pixel over the exposure
@@ -31,11 +31,11 @@ For each CCD, `"left"` and `"right"`:
 - `field_angle`: each column's angle along the slit, positive towards solar north
 - `photon_wavelength`, `photon_rms_wavelength`: the wavelengths of the mean and root mean square energies of each pixel's EUV photons
 
-Each CCD's columns count from its left output, which is at the north end of the slit on the left CCD and at the south end on the right. `settings["spectra"]` names the entries of the synthesis file the frame holds. Visible stray light, from `vis_sl` in `settings`, is only in `dn`.
+Each CCD's columns count from its left output. On the left CCD this output is at the north end of the slit, and on the right CCD it is at the south end. `settings["spectra"]` names the entries of the synthesis file that the frame holds. Visible stray light, from `vis_sl` in `settings`, is only in `dn`.
 
 ## The spectrum of the band
 
-The median of the image columns in each row gives the spectrum of the whole band:
+To get the spectrum of the whole band, take the median of the image columns in each row. Here we plot it for both CCDs:
 
 ```python
 import matplotlib.pyplot as plt
