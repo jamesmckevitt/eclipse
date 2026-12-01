@@ -89,7 +89,9 @@ frame = full_ccd_frame("run/input/muram_ar_band.h5", slit_position=0 * u.arcsec,
 write_full_frame(frame, "frame.h5")
 ```
 
-`sim=Simulation(...)` takes the slit width, PSF and noise from a `Simulation` instead.
+`sim=Simulation(...)` takes the slit width, PSF, noise and stray light from a `Simulation` instead.
+
+`vis_sl` adds visible stray light, in photons per second per cm2 before the filter, as `simulation.vis_sl` does in a run. It falls evenly on every pixel of the rows the baffle leaves lit, 170.0 to 212.3 Angstrom, during the exposure. Without a shutter it also falls on each pixel while the CCD is cleared and read out, and is carried down the columns with the EUV light. Each detected visible photon frees one electron. The stray light is in the DN, but not in `photons` or the photon wavelengths, which hold the EUV light.
 
 `windows=[(400, 520)]` reads only those rows, which shortens the read-out and its smear. `windows_from_wavelengths` in `eclipse.readout` gives the rows of wavelength ranges. To compare two frames that differ only in their light, such as with and without the shutter, give both `common_random_numbers=True` and seed NumPy with the same value before each.
 
@@ -98,7 +100,7 @@ write_full_frame(frame, "frame.h5")
 | Effect | `eclipse` run | Full-CCD frame |
 | --- | --- | --- |
 | Pinholes in the filter | with `simulation.enable_pinholes` | not modelled |
-| Visible stray light | with `simulation.vis_sl` | not modelled |
+| Visible stray light | with `simulation.vis_sl` | with `simulation.vis_sl`, on the lit rows, and during the clear and read-out without a shutter |
 | Dark current read out | its own rows | every row |
 | Wavelength of each pixel | `detector.wvl_res`, or the focal plane's with `simulation.focal_plane_dispersion` | the focal plane's dispersion |
 | The gap between the CCDs | not modelled | no rows from 198.26 to 199.51 Angstrom |

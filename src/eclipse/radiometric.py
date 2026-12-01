@@ -1084,6 +1084,21 @@ def apply_exposure(I: NDCube, t_exp: u.Quantity) -> NDCube:
     )
 
 
+def _visible_stray_light_rate(vis_sl: u.Quantity, det, tel=None) -> u.Quantity:
+    """
+    Visible stray light photons per second reaching each pixel.
+
+    `vis_sl` in photons per second per cm2 is taken over one pixel's area,
+    and through the filter if `tel` has one, as in
+    `add_visible_stray_light`.
+    """
+    pixel_area = ((det.pix_size*1*u.pix)**2)/u.pix  # cm/pix -> cm2/pixel
+    vis_sl_per_pixel = (vis_sl * pixel_area).to(u.photon / (u.s * u.pixel))
+    if tel is not None and hasattr(tel, 'filter'):
+        vis_sl_per_pixel *= tel.filter.visible_light_throughput()
+    return vis_sl_per_pixel
+
+
 def add_visible_stray_light(electrons: NDCube, t_exp: u.Quantity, det, sim, tel=None,
                             *, noise: bool = True) -> NDCube:
     """
@@ -1118,14 +1133,7 @@ def add_visible_stray_light(electrons: NDCube, t_exp: u.Quantity, det, sim, tel=
         Electrons in each pixel with the stray light added, in electron per
         pixel.
     """
-    # From photon/s/cm2 to photon/s/pixel.
-    pixel_area = ((det.pix_size*1*u.pix)**2)/u.pix  # cm/pix -> cm2/pixel
-    vis_sl_per_pixel = (sim.vis_sl * pixel_area).to(u.photon / (u.s * u.pixel))
-    
-    if tel is not None and hasattr(tel, 'filter'):
-        filter_throughput = tel.filter.visible_light_throughput()
-        vis_sl_per_pixel *= filter_throughput
-    
+    vis_sl_per_pixel = _visible_stray_light_rate(sim.vis_sl, det, tel)
     vis_mean = (vis_sl_per_pixel * t_exp).to_value(u.photon / u.pixel)
     if noise:
         n_vis_ph = np.random.poisson(

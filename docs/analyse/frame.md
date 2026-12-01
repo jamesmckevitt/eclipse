@@ -24,14 +24,14 @@ The spectrum of the whole band, as the camera records it
 
 For each CCD, `"left"` and `"right"`:
 
-- `rate`: photons per second reaching each image pixel
-- `photons`: photons in each pixel over the exposure
+- `rate`: EUV photons per second reaching each image pixel
+- `photons`: EUV photons in each pixel over the exposure
 - `dn`: the frame as read out, in DN, with the prescan and overscan of each output
 - `wavelength`: the wavelength each row records
 - `field_angle`: each column's angle along the slit, positive towards solar north
-- `photon_wavelength`, `photon_rms_wavelength`: the wavelengths of the mean and root mean square energies of each pixel's photons
+- `photon_wavelength`, `photon_rms_wavelength`: the wavelengths of the mean and root mean square energies of each pixel's EUV photons
 
-Each CCD's columns count from its left output, which is at the north end of the slit on the left CCD and at the south end on the right. `settings["spectra"]` names the entries of the synthesis file the frame holds.
+Each CCD's columns count from its left output, which is at the north end of the slit on the left CCD and at the south end on the right. `settings["spectra"]` names the entries of the synthesis file the frame holds. Visible stray light, from `vis_sl` in `settings`, is only in `dn`.
 
 ## The spectrum of the band
 
