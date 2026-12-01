@@ -13,9 +13,9 @@ from eclipse.readout import MEASURED_SLIT_IMAGE_TILT, FocalPlane_SWC
 
 REST = 195.119 * u.AA
 # Energy per electron-hole pair in silicon at -60 C, the SWC operating
-# temperature: w(T) = 3.71 - 0.0006 (T - 300) eV.
+# temperature: w(T) = 3.66 - 0.00048 (T - 300) eV.
 ELECTRONS_PER_PHOTON = ((const.h * const.c / REST).to_value(u.eV)
-                        / (3.71 - 0.0006 * (213.15 - 300.0)))
+                        / (3.66 - 0.00048 * (213.15 - 300.0)))
 
 
 def _photons(value, shape=(1000, 1000, 1)):

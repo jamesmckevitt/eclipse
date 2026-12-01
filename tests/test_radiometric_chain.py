@@ -328,7 +328,7 @@ def test_photon_arrival_sampling_preserves_the_mean():
 def test_electron_conversion_applies_quantum_efficiency_and_fano_gain():
     """Mean electrons per detected photon is E_ph / w(T).
 
-    w(T) = 3.71 - 0.0006 (T - 300) eV per electron-hole pair, about
+    w(T) = 3.66 - 0.00048 (T - 300) eV per electron-hole pair, about
     seventeen electrons per photon at 195 Angstrom. The quantum efficiency
     is a binomial draw, so the mean carries one factor of it.
     """
@@ -347,7 +347,7 @@ def test_electron_conversion_applies_quantum_efficiency_and_fano_gain():
     out = to_electrons(photons, 1 * u.s, det)
 
     temp_k = det.ccd_temperature.to_value(u.K, equivalencies=u.temperature())
-    w_ev = 3.71 - 0.0006 * (temp_k - 300.0)
+    w_ev = 3.66 - 0.00048 * (temp_k - 300.0)
     e_ph_ev = HC_ERG_CM / REST.to_value(u.cm) / ERG_PER_EV
     expected = 500 * det.qe_euv * (e_ph_ev / w_ev)
 

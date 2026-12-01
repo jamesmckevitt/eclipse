@@ -59,8 +59,8 @@ Every setting of a run file, with its default. A value with units is a number an
 | `plate_scale_angle` | Angle per pixel along the slit | `0.159 arcsec / pix` | `1 arcsec / pix` |
 | `material` | Only `silicon` | `silicon` | `silicon` |
 | `fano_factor` | Fano factor | `0.115` | `0.115` |
-| `pair_energy_300k` | Energy per electron-hole pair at 300 K | `3.71 eV` | `3.71 eV` |
-| `pair_energy_slope` | Change in that energy per kelvin | `-0.0006 eV / K` | `-0.0006 eV / K` |
+| `pair_energy_300k` | Energy per electron-hole pair at 300 K | `3.66 eV` | `3.66 eV` |
+| `pair_energy_slope` | Change in that energy per kelvin | `-0.00048 eV / K` | `-0.00048 eV / K` |
 | `filter_distance` | Filter to detector, for the pinholes' diffraction | `250 mm` | - |
 | `shutter` | Frames taken with the shutter; `false` is refused | `true` | - |
 | `n_rows`, `n_columns` | Pixels of each CCD along the dispersion and along the slit | `2048` | - |

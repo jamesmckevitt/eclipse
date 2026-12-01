@@ -50,8 +50,8 @@ U_G = 1.66053906892e-24
 ERG_PER_EV = 1.602176634e-12
 
 # Energy per electron-hole pair in silicon at -60 C, the SWC operating
-# temperature: w(T) = 3.71 - 0.0006 (T - 300) eV.
-W_EV_AT_MINUS_60 = 3.71 - 0.0006 * (213.15 - 300.0)
+# temperature: w(T) = 3.66 - 0.00048 (T - 300) eV.
+W_EV_AT_MINUS_60 = 3.66 - 0.00048 * (213.15 - 300.0)
 
 
 def photon_energy_ev(wavelength_angstrom):
