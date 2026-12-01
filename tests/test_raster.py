@@ -1011,6 +1011,30 @@ def test_the_contribution_functions_are_worked_out_at_more_densities_as_later_sn
     assert len(calls) == 3
 
 
+def test_each_transition_of_a_line_is_worked_out_at_the_densities_later_snapshots_need(
+        tmp_path, monkeypatch):
+    def blend_goft(lines, logN_min, logN_max, nN, **kwargs):
+        goft, logT_grid, logN_grid = _flat_goft(lines, logN_min, logN_max, nN)
+        for info in goft.values():
+            parts = np.stack([np.repeat(scale * logN_grid[:, np.newaxis], logT_grid.size,
+                                        axis=1) for scale in (1.0, 2.0)])
+            info["g_tn"] = parts.sum(axis=0)
+            info["blend"] = {"wl0": u.Quantity([REST, REST + 0.002 * u.AA]).to(u.cm),
+                             "g_tn": parts, "transition": np.array([0, 1])}
+        return goft, logT_grid, logN_grid
+
+    monkeypatch.setattr(raster_module, "compute_goft_fiasco", blend_goft)
+    series = AtmosphereSeries(_series(tmp_path, [
+        _snapshot(0.0), _snapshot(10.0, density_scale=10.0), _snapshot(20.0, density_scale=0.01)]))
+    synthesiser = RasterSynthesiser(series, _settings())
+    for snapshot in range(3):
+        synthesiser._synthesise_strip(snapshot, 0, 1)
+    blend = synthesiser.goft[LINE]["blend"]["g_tn"]
+    assert np.array_equal(blend[0][:, 0], synthesiser.logN_grid)
+    assert np.array_equal(blend[1][:, 0], 2 * synthesiser.logN_grid)
+    assert np.array_equal(synthesiser.goft[LINE]["g_tn"], blend.sum(axis=0))
+
+
 def test_a_small_cache_drops_columns_and_gives_the_same_raster(tmp_path, flat_goft):
     """Columns dropped from a full cache are fetched again, and the cubes do not change."""
     snapshots = [_snapshot(t, density_scale=1.0 + t / 10) for t in (0.0, 10.0, 20.0, 30.0)]

@@ -837,6 +837,11 @@ class RasterSynthesiser(_SlitRaster):
             for name, info in goft.items():
                 parts = [info["g_tn"], self.goft[name]["g_tn"]]
                 self.goft[name]["g_tn"] = np.concatenate(parts if below else parts[::-1])
+                # The transitions summed into a line do not depend on density.
+                if "blend" in info:
+                    blend = self.goft[name]["blend"]
+                    parts = [info["blend"]["g_tn"], blend["g_tn"]]
+                    blend["g_tn"] = np.concatenate(parts if below else parts[::-1], axis=1)
             parts = [logN_grid, self.logN_grid]
             self.logN_grid = np.concatenate(parts if below else parts[::-1])
             self._density_points = (min(first, self._density_points[0]),
