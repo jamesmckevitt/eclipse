@@ -1,10 +1,10 @@
 # Emission measure files
 
-An emission measure file holds a DEM or a VDEM over an image, which gives how much plasma there is at each temperature, and velocity, in each pixel. [From a DEM or VDEM](../emission/dem.md) synthesises the spectra it emits.
+An emission measure file holds a DEM or a VDEM over an image. It gives how much plasma there is at each temperature in each pixel, and for a VDEM at each velocity too. [From a DEM or VDEM](../emission/dem.md) shows how to synthesise the spectra it emits.
 
-[From a DEM or VDEM](../emission/dem.md#writing-an-emission-measure-file) shows how to write one in Python, with `write_emission_measure`. This is the layout, for writing one with any HDF5 library.
+The easiest way to write one is in Python, with `write_emission_measure`, as [From a DEM or VDEM](../emission/dem.md#writing-an-emission-measure-file) shows. This page gives the layout, if you want to write one with any HDF5 library.
 
-The root has a `format` attribute of `eclipse-emission-measure`, a `version` of `1`, and optionally a `source` saying where the emission measure came from. Each dataset needs a `unit` attribute that astropy can read.
+The root has a `format` attribute of `eclipse-emission-measure` and a `version` of `1`. It can also have a `source` saying where the emission measure came from. Each dataset needs a `unit` attribute that astropy can read. These are the datasets:
 
 | Dataset | Shape | Description |
 | --- | --- | --- |
@@ -15,4 +15,4 @@ The root has a `format` attribute of `eclipse-emission-measure`, a `version` of 
 | `electron_density` | scalar, `(ny, nx)` or `(ny, nx, n_temperatures)` | The electron density the contribution functions are taken at (optional). |
 | `time` | scalar | Time of the snapshot (optional). |
 
-`read_emission_measure` reads one back.
+To read a file back, use `read_emission_measure`.
