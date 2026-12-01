@@ -223,6 +223,33 @@ def test_a_search_within_limits_stays_within_them():
     assert _velocity(guess) == pytest.approx(-40.0, abs=10.0)
 
 
+def test_limits_that_do_not_bind_give_the_same_searched_start_as_none():
+    """
+    The limits only remove shifts from the comb search, so on noisy blends
+    within +/- 60 km/s, limits of +/- 200 km/s start every fit where no
+    limits do.
+    """
+    rng = np.random.default_rng(250)
+    wave = _wave().to_value(u.cm)
+    free = FitConfig(components=_components())
+    limited = FitConfig(components=_components(velocity_limits=(-200 * u.km / u.s,
+                                                                200 * u.km / u.s)))
+    for velocity in rng.uniform(-60.0, 60.0, 50):
+        spectrum = rng.poisson(_blend(velocity=velocity, strong=300.0, ratio=0.3)).astype(float)
+        assert np.array_equal(_guess_multi_params(wave, spectrum, limited),
+                              _guess_multi_params(wave, spectrum, free))
+
+
+def test_a_search_within_limits_narrower_than_a_pixel_starts_within_them():
+    """No shift on the wavelength grid lies within limits 10 km/s wide, under half a pixel."""
+    config = FitConfig(components=_components(velocity_limits=(10 * u.km / u.s,
+                                                                 20 * u.km / u.s)))
+    for velocity in (-40.0, 15.0, 40.0):
+        guess = _guess_multi_params(_wave().to_value(u.cm), _blend(velocity=velocity, ratio=0.3),
+                                    config)
+        assert 10.0 - 1e-9 <= _velocity(guess) <= 20.0 + 1e-9
+
+
 @pytest.mark.parametrize("value", ["60 km/s", 60, ["-60 km/s", "60 kms"]])
 def test_a_mistyped_limit_in_a_configuration_file_says_what_it_should_be(value):
     from eclipse.main import _parse_fitting_config
