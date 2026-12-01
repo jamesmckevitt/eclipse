@@ -34,8 +34,8 @@ Each example in `docs/gallery/` is a script, such as `dark_current.py`, shown by
 
 Three components, `vMAJOR.MINOR.PATCH`. Avoid four-component tags such as `v0.6.1.4` if possible.
 
-- `patch` - fixes with no API change.
-- `minor` - new features, new configuration keys, new extras; backwards compatible.
+- `patch` - fixes, and additions that keep existing run files, code and saved files working, such as new features, new configuration keys, new extras, and deprecations that still run with a warning.
+- `minor` - changes users must act on, such as raised requirements or a change to a file format.
 - `major` - breaking API or configuration changes.
 
 Whatever the size of the bump, if output changes for identical input, say so prominently in the release notes.
