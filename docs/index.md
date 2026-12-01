@@ -7,6 +7,8 @@ hide:
 ![The ECLIPSE logo](images/logo/eclipse-logo-transparent.svg)
 
 Maintained at UCL Mullard Space Science Laboratory for SOLAR-C. Contact: James McKevitt (jm2@mssl.ucl.ac.uk). Open source under the [BSD 3-Clause licence](https://github.com/jamesmckevitt/eclipse/blob/master/LICENSE). Forward modelling results for SOLAR-C/EUVST need the SOLAR-C SWG's approval before publication.
+
+ECLIPSE is a SunPy affiliated package ([review](https://github.com/sunpy/sunpy.org/issues/507)).
 </div>
 
 # ECLIPSE
