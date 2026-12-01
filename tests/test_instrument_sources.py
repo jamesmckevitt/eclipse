@@ -39,7 +39,7 @@ WITHOUT_SOURCE = {
                  "spectral_psf", "slit_mask", "focal_plane_dispersion", "noise",
                  "readout_dark_current",
                  "enable_pinholes", "pinhole_sizes",
-                 "pinhole_positions", "pinhole_positions_spectral"},
+                 "pinhole_positions", "pinhole_positions_spectral", "pinhole_wavelengths"},
 }
 
 

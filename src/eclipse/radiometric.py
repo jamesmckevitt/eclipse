@@ -12,7 +12,7 @@ from scipy.special import erf
 from scipy.stats import binom, poisson
 from . import resolution_budget
 from .config import _pair_energy
-from .pinhole_diffraction import (_pinholes_on, airy_peak_fraction_per_pixel,
+from .pinhole_diffraction import (_pinholes_on, _spectral_places, airy_peak_fraction_per_pixel,
                                   calculate_pinhole_diffraction_pattern)
 from .sampling import _REACH_IN_SIGMA, _carry_photon_wavelengths
 from .utils import _fwhm_to_sigma
@@ -1195,13 +1195,8 @@ def add_pinhole_visible_light(electrons: NDCube, t_exp: u.Quantity, det, sim, te
     
     additional_electrons = np.zeros_like(electrons.data)
 
-    # Without spectral positions, every pinhole is at the centre of the
-    # spectral window.
-    spectral_positions = (list(sim.pinhole_positions_spectral)
-                          or [None] * len(sim.pinhole_sizes))
-
     for pinhole_diameter, pinhole_position, pinhole_spectral in zip(
-            sim.pinhole_sizes, sim.pinhole_positions, spectral_positions):
+            sim.pinhole_sizes, sim.pinhole_positions, _spectral_places(sim, electrons, det)):
         pinhole_area = np.pi * (pinhole_diameter / 2)**2
 
         # Unfiltered visible photons over the pinhole's area, with vis_sl in
@@ -1219,7 +1214,7 @@ def add_pinhole_visible_light(electrons: NDCube, t_exp: u.Quantity, det, sim, te
             plate_scale=det.plate_scale_angle,
             distance=det.filter_distance,
             wavelength=visible_wavelength,
-            pinhole_position_spectral=pinhole_spectral,
+            **pinhole_spectral,
         )
 
         # Scale the pattern by its absolute normalisation, not its sum over the

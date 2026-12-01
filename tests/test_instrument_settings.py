@@ -261,7 +261,7 @@ def test_every_earlier_value_is_a_setting_of_its_class():
 def test_a_results_file_without_the_other_new_settings_reads_back_without_a_warning(tmp_path):
     objects = {"eis": (Detector_EIS(), ("fano_factor", "pair_energy_300k", "pair_energy_slope")),
                "filter": (AluminiumFilter(), ("visible_decade_thickness",)),
-               "simulation": (Simulation(), ("pinhole_visible_wavelength",))}
+               "simulation": (Simulation(), ("pinhole_visible_wavelength", "pinhole_wavelengths"))}
     path = save_results(tmp_path / "hand.h5", {"instrument": "SWC"})
     with h5py.File(path, "r+") as f:
         for key, (obj, names) in objects.items():

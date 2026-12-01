@@ -46,7 +46,7 @@ _TOP_LEVEL_KEYS = {
     "uniform_intensity", "rest_wavelength", "thermal_width",
     "synthesis_file", "reference_line",
     "atmosphere_series", "synthesis_series", "synthesis", "raster",
-    "pinhole_sizes", "pinhole_positions", "pinhole_positions_spectral",
+    "pinhole_sizes", "pinhole_positions", "pinhole_positions_spectral", "pinhole_wavelengths",
     "offchip_bin_slit", "fit_signals",
     "simulation", "detector", "telescope", "filter", "fitting",
 }
@@ -411,7 +411,8 @@ def _parse_pinhole_config(config: dict) -> tuple:
     Returns
     -------
     tuple
-        `(pinhole_sizes, pinhole_positions, pinhole_positions_spectral)`.
+        `(pinhole_sizes, pinhole_positions, pinhole_positions_spectral,
+        pinhole_wavelengths)`.
     """
     pinhole_sizes = []
     pinhole_positions = []
@@ -420,17 +421,22 @@ def _parse_pinhole_config(config: dict) -> tuple:
     if "pinhole_positions" in config:
         pinhole_positions = ensure_list(config["pinhole_positions"])
 
-    # Fractions of the detector's spectral width, one per pinhole; by default
-    # the centre of the spectral window.
+    # Fractions of the observed line's own spectral window, one per pinhole.
     pinhole_positions_spectral = []
     if "pinhole_positions_spectral" in config:
         pinhole_positions_spectral = ensure_list(
             config["pinhole_positions_spectral"])
 
-    pinhole_positions, pinhole_positions_spectral = check_pinhole_lists(
-        pinhole_sizes, pinhole_positions, pinhole_positions_spectral)
+    # The wavelength at each pinhole. Without either list, every pinhole is
+    # at the middle of the spectral window.
+    pinhole_wavelengths = []
+    if "pinhole_wavelengths" in config:
+        pinhole_wavelengths = ensure_list(parse_yaml_input(config["pinhole_wavelengths"]))
 
-    return pinhole_sizes, pinhole_positions, pinhole_positions_spectral
+    pinhole_positions, pinhole_positions_spectral = check_pinhole_lists(
+        pinhole_sizes, pinhole_positions, pinhole_positions_spectral, pinhole_wavelengths)
+
+    return pinhole_sizes, pinhole_positions, pinhole_positions_spectral, pinhole_wavelengths
 
 
 def _parse_fitting_config(config: dict) -> FitConfig | None:
@@ -860,8 +866,8 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
             reference_line = config.get("reference_line", DEFAULT_REFERENCE_LINE)
 
     # Pinhole config (fixed paired lists, not swept)
-    (pinhole_sizes, pinhole_positions,
-     pinhole_positions_spectral) = _parse_pinhole_config(config)
+    (pinhole_sizes, pinhole_positions, pinhole_positions_spectral,
+     pinhole_wavelengths) = _parse_pinhole_config(config)
 
     # Parse config sections
     sim_fixed, sim_sweep = _parse_section(config.get("simulation", {}), "simulation")
@@ -951,6 +957,7 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
                 tel_sweep.pop(key, None)
         # Any pinhole key, as positions given alone would otherwise be ignored.
         if (pinhole_sizes or pinhole_positions or pinhole_positions_spectral
+                or pinhole_wavelengths
                 or sim_fixed.get("enable_pinholes")
                 or any(sim_sweep.get("enable_pinholes", []))
                 or "pinhole_visible_wavelength" in sim_fixed
@@ -958,7 +965,8 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
             raise ValueError(
                 "Pinhole effects are not supported for EIS. Remove "
                 "enable_pinholes, pinhole_sizes, pinhole_positions, "
-                "pinhole_positions_spectral and pinhole_visible_wavelength, or run this "
+                "pinhole_positions_spectral, pinhole_wavelengths and "
+                "pinhole_visible_wavelength, or run this "
                 "config against SWC."
             )
 
@@ -1203,6 +1211,7 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
             pinhole_sizes=pinhole_sizes if enable else [],
             pinhole_positions=pinhole_positions if enable else [],
             pinhole_positions_spectral=pinhole_positions_spectral if enable else [],
+            pinhole_wavelengths=pinhole_wavelengths if enable else [],
             pinhole_visible_wavelength=all_sim.get("pinhole_visible_wavelength",
                                                    Simulation.pinhole_visible_wavelength),
         )
@@ -1530,7 +1539,8 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
                                      pinhole_sizes=list(SIM.pinhole_sizes),
                                      pinhole_positions=list(SIM.pinhole_positions),
                                      pinhole_positions_spectral=list(
-                                         SIM.pinhole_positions_spectral))
+                                         SIM.pinhole_positions_spectral),
+                                     pinhole_wavelengths=list(SIM.pinhole_wavelengths))
                 across = across_slit_fwhm(TEL) if psf else None
                 extend = psf_boundary == "replicate"
                 if atmosphere_series_mode:
