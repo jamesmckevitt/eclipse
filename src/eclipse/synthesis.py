@@ -105,7 +105,8 @@ def _match_candidates(line_name: str, wavelengths_aa: np.ndarray, observed: np.n
     - The nearest theoretical line, for an ion with no observed lines.
 
     Every transition matching the name's digits, or else every one at the
-    nearest wavelength, is returned, so the brightest can be taken.
+    nearest wavelength, is returned, so that all of them are summed into the
+    line.
     """
     number = line_name.split("_", 1)[1]
     decimals = len(number.partition(".")[2])
@@ -225,12 +226,17 @@ def _compute_single_ion(args):
             g_tn = np.concatenate([g for _, g_parts, *_ in parts
                                    for g in g_parts[(line_name, int(idx))]]).T
             tables[int(idx)] = np.nan_to_num(g_tn, nan=0.0, posinf=0.0, neginf=0.0)
-        # Of the matching transitions, take the one with the largest G.
+        # The matching transitions are summed into the line, which is placed
+        # at the wavelength of the one with the largest G.
         idx = max(tables, key=lambda i: tables[i].max())
         matched_wl = bb_wl[idx]
 
         results[line_name] = {
-            "g_tn": tables[idx],
+            "g_tn": sum(tables.values()),
+            # Each matching transition, its wavelength and its G.
+            "transitions": list(tables),
+            "transition_wl_aa": bb_wl[list(tables)].to_value(u.AA),
+            "transition_g_tn": np.stack(list(tables.values())),
             "atom": atomic_number,
             "ion": stage,
             "target_wl_cm": float(target_wl.to(u.cm).value),
@@ -310,11 +316,13 @@ def compute_goft_fiasco(
     """
     Contribution function G(T, n_e) of each line, from CHIANTI via fiasco.
 
-    Each line is matched to a CHIANTI transition, as described in the docs
+    Each line is matched to CHIANTI's transitions, as described in the docs
     page on naming spectral lines, and placed at CHIANTI's wavelength, `wl0`,
-    not the name's. G includes the proton-to-electron ratio, so it is per
-    emission measure n_e^2 dh. With two or more ions and workers, the ions
-    run in spawned processes, so a calling script needs an
+    not the name's. If several transitions match, they are summed into the
+    line, each at its own wavelength, and `wl0` is that of the brightest,
+    whose G peaks highest on the grid. G includes the proton-to-electron
+    ratio, so it is per emission measure n_e^2 dh. With two or more ions and
+    workers, the ions run in spawned processes, so a calling script needs an
     `if __name__ == "__main__":` guard. Workers beyond one per ion become
     threads, up to 8 for each ion, each taking part of its temperatures.
 
@@ -353,7 +361,11 @@ def compute_goft_fiasco(
         Entry per line name, holding `wl0` (CHIANTI wavelength), `g_tn` (G on
         the density and temperature grid, shape (nN, nT), in erg cm3 / s),
         `atom` and `ion` (atomic number and ionisation stage) and
-        `hdf5_dbase_root` (database used).
+        `hdf5_dbase_root` (database used). A line made of several
+        transitions also has `blend`, with each transition's `wl0` and
+        `g_tn`, shape (transitions, nN, nT), and its index in CHIANTI,
+        `transition`. Its `g_tn` is their sum and its `wl0` that of the
+        brightest.
     logT_grid : np.ndarray
         Temperatures, as log10(T / K).
     logN_grid : np.ndarray
@@ -450,8 +462,9 @@ def compute_goft_fiasco(
             if info["match"] == "named" and len(info["candidate_wl_aa"]) > 1:
                 print(f"  {line_name}: lines at "
                       + ", ".join(f"{wl:.4f}" for wl in info["candidate_wl_aa"])
-                      + " Angstrom match to the digits given, and the brightest is taken. "
-                      "Give more digits to choose another.")
+                      + " Angstrom match to the digits given, and are summed into this "
+                      f"line, at the brightest one's wavelength, {info['matched_wl_aa']:.4f} "
+                      "Angstrom. Give more digits to synthesise one of them alone.")
             # No line of the ion matches the name's wavelength to its digits.
             if info["match"] == "nearest observed":
                 warnings.warn(
@@ -468,14 +481,15 @@ def compute_goft_fiasco(
                     f"theoretical wavelengths is used, at {info['matched_wl_aa']:.4f} Angstrom, "
                     f"{info['delta_aa']:.4f} Angstrom from the name, and synthesised there.",
                     UserWarning, stacklevel=2)
-            same = [other for other, seen in goft_dict.items()
-                    if (seen["atom"], seen["ion"], seen["transition"])
-                    == (info["atom"], info["ion"], info["transition"])]
-            if same:
-                raise ValueError(
-                    f"{same[0]} and {line_name} are the same line, CHIANTI's at "
-                    f"{info['matched_wl_aa']:.4f} Angstrom, which would be synthesised twice "
-                    f"and summed. Give it once.")
+            for other, seen in goft_dict.items():
+                shared = [wl for idx, wl in zip(info["transitions"], info["transition_wl_aa"])
+                          if (seen["atom"], seen["ion"]) == (info["atom"], info["ion"])
+                          and idx in _transitions(seen)]
+                if shared:
+                    raise ValueError(
+                        f"{other} and {line_name} both hold CHIANTI's line at "
+                        f"{shared[0]:.4f} Angstrom, which would be synthesised twice and "
+                        f"summed. Give it once.")
             goft_dict[line_name] = {
                 # Place the line at its CHIANTI wavelength, not at the
                 # name's digits.
@@ -486,6 +500,12 @@ def compute_goft_fiasco(
                 "ion": info["ion"],
                 "hdf5_dbase_root": used,
             }
+            if len(info["transitions"]) > 1:
+                goft_dict[line_name]["blend"] = {
+                    "wl0": info["transition_wl_aa"] * u.AA.to(u.cm) * u.cm,
+                    "g_tn": info["transition_g_tn"].astype(precision),
+                    "transition": np.array(info["transitions"]),
+                }
 
     return goft_dict, logT_grid.astype(precision), logN_grid.astype(precision)
 
@@ -795,7 +815,9 @@ def interpolate_g_on_dem(
 
     G is interpolated linearly from the `compute_goft_fiasco` grid and is
     zero outside it. The result is stored in each line's entry of `goft` as
-    `g`, shape (rows, columns, temperatures), for `synthesise_spectra`.
+    `g`, shape (rows, columns, temperatures), for `synthesise_spectra`. A
+    line made of several transitions also gets `blend_g`, the G of each,
+    shape (transitions, rows, columns, temperatures).
 
     Parameters
     ----------
@@ -816,14 +838,21 @@ def interpolate_g_on_dem(
         `np.float32` (default) or `np.float64`.
     """
     lines = _g_on_pixels(goft, avg_ne, logT_grid, logN_grid, logT_goft, precision)
-    for name, g in tqdm(lines, total=len(goft), desc="interpolating G", unit="line",
-                        leave=False):
+    for name, g, parts in tqdm(lines, total=len(goft), desc="interpolating G", unit="line",
+                               leave=False):
         goft[name]["g"] = g
+        if parts is not None:
+            goft[name]["blend_g"] = np.stack(parts)
 
 
 def _g_on_pixels(goft: Dict[str, dict], avg_ne: np.ndarray, logT_grid: np.ndarray,
                  logN_grid: np.ndarray, logT_goft: np.ndarray, precision: type):
-    """Each line's name and G, one line at a time, as `interpolate_g_on_dem` stores it."""
+    """
+    Each line's name, G and the G of each of its transitions, one line at a time.
+
+    G is as `interpolate_g_on_dem` stores it. The transitions' G are a list,
+    or None for a line of one transition.
+    """
     nT, n_rows, n_cols = len(logT_grid), *avg_ne.shape[:2]
 
     # Query points, (temperature, pixel). A pixel with no plasma at a
@@ -835,16 +864,21 @@ def _g_on_pixels(goft: Dict[str, dict], avg_ne: np.ndarray, logT_grid: np.ndarra
     query_pts = np.column_stack((np.log10(ne[full]), logT[full]))
     empty_pts = np.column_stack((np.zeros(nT, dtype=avg_ne.dtype), logT_grid))
 
-    for name, info in goft.items():
+    def on_pixels(g_tn):
         rgi = RegularGridInterpolator(
-            (logN_grid, logT_goft), info["g_tn"],
+            (logN_grid, logT_goft), g_tn,
             method="linear", bounds_error=False, fill_value=0.0
         )
         g_flat = np.empty(ne.shape)
         g_flat[:] = rgi(empty_pts)[:, None]
         if query_pts.size:
             g_flat[full] = rgi(query_pts)
-        yield name, g_flat.reshape(nT, n_rows, n_cols).transpose(1, 2, 0).astype(precision)
+        return g_flat.reshape(nT, n_rows, n_cols).transpose(1, 2, 0).astype(precision)
+
+    for name, info in goft.items():
+        blend = info.get("blend")
+        yield (name, on_pixels(info["g_tn"]),
+               None if blend is None else [on_pixels(g_tn) for g_tn in blend["g_tn"]])
 
 
 ##############################################################################
@@ -1061,12 +1095,15 @@ def synthesise_spectra(
     so no light is lost at any spacing. The spectra are stored in each
     line's entry of `goft` as `si`, the mean over each bin in
     erg / (s cm2 sr cm), on the wavelengths `wl_grid`, which are
-    `lambda_0 (1 + v / c)` on the velocity grid.
+    `lambda_0 (1 + v / c)` on the velocity grid. A line made of several
+    transitions is the sum of theirs, each at its own wavelength and with
+    its own G.
 
     Parameters
     ----------
     goft : dict
-        Lines with `g` from `interpolate_g_on_dem`, modified in place.
+        Lines with `g`, and `blend_g` for a line of several transitions, from
+        `interpolate_g_on_dem`, modified in place.
     em_tv : np.ndarray
         Emission measure in each bin, in cm-5, shape (rows, columns,
         temperatures, velocities).
@@ -1079,7 +1116,45 @@ def synthesise_spectra(
     vel_grid = _spectral_velocity_grid(vel_grid)
     for line, data in tqdm(goft.items(), desc="spectra", unit="line", leave=False):
         data["wl_grid"] = (vel_grid * data["wl0"] / const.c + data["wl0"]).cgs
-        data["si"] = _line_spectra(em_tv, data["g"], _line_profiles(data, vel_grid, logT_grid))
+        _warn_of_transitions_beyond(line, data, data["wl_grid"])
+        if "blend" in data and "blend_g" not in data:
+            raise ValueError(f"{line} is made of several transitions, so it needs the G of "
+                             f"each, blend_g, from interpolate_g_on_dem.")
+        g_parts = data["blend_g"] if "blend" in data else [data["g"]]
+        data["si"] = sum(_line_spectra(em_tv, g, phi) for g, phi
+                         in zip(g_parts, _transition_profiles(data, vel_grid, logT_grid)))
+
+
+def _transition_wavelengths(info: dict) -> list:
+    """Rest wavelength of each transition summed into a line."""
+    blend = info.get("blend")
+    return [info["wl0"]] if blend is None else list(u.Quantity(blend["wl0"]))
+
+
+def _transitions(info: dict) -> list:
+    """CHIANTI's index of each transition summed into a line from `compute_goft_fiasco`."""
+    blend = info.get("blend")
+    return [info["transition"]] if blend is None else [int(i) for i in blend["transition"]]
+
+
+def _transition_profiles(data: dict, vel_grid: u.Quantity, logT_grid: np.ndarray) -> list:
+    """`_line_profiles` of each transition summed into a line, on the line's wavelengths."""
+    return [_line_profiles(data, vel_grid, logT_grid, wl0)
+            for wl0 in _transition_wavelengths(data)]
+
+
+def _warn_of_transitions_beyond(name: str, info: dict, wl_grid: u.Quantity) -> None:
+    """Warn of transitions summed into a line whose wavelengths lie beyond `wl_grid`."""
+    rest = np.array([wl0.to_value(u.cm) for wl0 in _transition_wavelengths(info)])
+    grid = u.Quantity(wl_grid).to_value(u.cm)
+    beyond = rest[(rest < grid[0]) | (rest > grid[-1])]
+    if beyond.size:
+        warnings.warn(
+            f"{name}: the transitions at "
+            + ", ".join(f"{wl * 1e8:.4f}" for wl in beyond)
+            + " Angstrom summed into it lie beyond its wavelengths, so most of their light "
+            "is left out. Give more digits in the name to leave them out, or widen the "
+            "velocity grid to keep them.", UserWarning, stacklevel=3)
 
 
 def _spectral_velocity_grid(vel_grid) -> u.Quantity:
@@ -1094,9 +1169,12 @@ def _spectral_velocity_grid(vel_grid) -> u.Quantity:
     return vel_grid
 
 
-def _line_profiles(data: dict, vel_grid: u.Quantity, logT_grid: np.ndarray) -> np.ndarray:
+def _line_profiles(data: dict, vel_grid: u.Quantity, logT_grid: np.ndarray,
+                   wl0: Optional[u.Quantity] = None) -> np.ndarray:
     """
     Thermal profile of each temperature and velocity bin, in 1/cm.
+
+    The line is at rest at `wl0`, by default the line's own `data["wl0"]`.
 
     Each is a Gaussian of the temperature's thermal width at the velocity's
     Doppler-shifted wavelength, averaged over each bin of the line's
@@ -1107,7 +1185,7 @@ def _line_profiles(data: dict, vel_grid: u.Quantity, logT_grid: np.ndarray) -> n
     """
     kb = const.k_B.cgs.value
     c_cm_s = const.c.cgs.value
-    wl0 = data["wl0"].cgs.value  # cm
+    wl0 = (data["wl0"] if wl0 is None else wl0).cgs.value  # cm
     wl_grid = data["wl_grid"].cgs.value  # (n_lambda,)
 
     _, atomic_weight = element_data(int(data["atom"]))
@@ -1190,7 +1268,8 @@ def _synthesise_by_rows(lines: Dict[str, dict], logT_cube: np.ndarray, logN_cube
         data["wl_grid"] = (vel_grid * data["wl0"] / const.c + data["wl0"]).cgs
         data["g"] = np.empty((n_rows, n_cols, nT), dtype=precision)
         data["si"] = np.zeros((n_rows, n_cols, vel_grid.size), dtype=precision)
-        profiles[name] = _line_profiles(data, vel_grid, logT_grid)
+        _warn_of_transitions_beyond(name, data, data["wl_grid"])
+        profiles[name] = _transition_profiles(data, vel_grid, logT_grid)
     los_velocity = np.broadcast_to(los_velocity, shape)
     beyond, seen = 0.0, 0.0
     for first in tqdm(range(0, n_rows, step), desc="rows", unit="block", leave=False):
@@ -1203,10 +1282,12 @@ def _synthesise_by_rows(lines: Dict[str, dict], logT_cube: np.ndarray, logN_cube
                                     ne_sq_dh, integration_axis, None)
         del ne_sq_dh
         beyond, seen = beyond + more, seen + total
-        for name, g in _g_on_pixels(lines, avg_ne[rows], logT_grid, logN_grid, logT_grid,
-                                    precision):
+        for name, g, parts in _g_on_pixels(lines, avg_ne[rows], logT_grid, logN_grid,
+                                           logT_grid, precision):
             lines[name]["g"][rows] = g
-            lines[name]["si"][rows] = _line_spectra(em_tv, g, profiles[name])
+            lines[name]["si"][rows] = sum(
+                _line_spectra(em_tv, part, phi)
+                for part, phi in zip([g] if parts is None else parts, profiles[name]))
     _warn_beyond_velocity_grid(beyond, seen, vel_grid)
     return dem_map, avg_ne
 
@@ -1333,6 +1414,8 @@ def _synthesise_from_logs(logT_cube, logN_cube, los_velocity, dh_cm, goft, logT_
         synthesise_spectra(lines, em_tv, vel_grid, logT_grid)
         for name in goft:
             lines[name]["si"] = lines[name]["si"].astype(precision, copy=False)
+            # The transitions' G follow from their tables and the density.
+            lines[name].pop("blend_g", None)
         if not keep_em_tv:
             em_tv = None
     else:
@@ -1651,14 +1734,20 @@ def emission_measure_density(measure: EmissionMeasure, electron_density=None,
 
 def _line_as_band(info: dict, logT_grid: np.ndarray, logN_grid: np.ndarray,
                   abundance: str) -> BandLines:
-    """One line from `compute_goft_fiasco`, as the lines of a band, for `band_spectra`."""
-    rest = info["wl0"].to_value(u.Angstrom)
+    """
+    One line from `compute_goft_fiasco`, as the lines of a band, for `band_spectra`.
+
+    Each transition summed into the line is a line of the band.
+    """
+    rest = np.array([wl0.to_value(u.Angstrom) for wl0 in _transition_wavelengths(info)])
+    blend = info.get("blend")
+    g = info["g_tn"] if blend is None else blend["g_tn"]
     ion = IonLines(name=f"{info['atom']} {info['ion']}", atom=int(info["atom"]),
                    stage=int(info["ion"]), mass=element_data(int(info["atom"]))[1],
-                   wavelength=np.array([rest]), observed=np.array([True]),
+                   wavelength=rest, observed=np.ones(rest.size, dtype=bool),
                    temperatures=np.arange(logT_grid.size),
-                   g=np.asarray(info["g_tn"], dtype=float)[np.newaxis])
-    return BandLines(band=(rest, rest), logT_grid=logT_grid, logN_grid=logN_grid,
+                   g=np.asarray(g, dtype=float).reshape(rest.size, *np.shape(info["g_tn"])))
+    return BandLines(band=(rest.min(), rest.max()), logT_grid=logT_grid, logN_grid=logN_grid,
                      abundance=abundance, hdf5_dbase_root=str(info["hdf5_dbase_root"]),
                      ions=[ion])
 
@@ -1732,6 +1821,7 @@ def _synthesise_emission_measure(args, precision: type, band, band_grid, band_st
                 UserWarning, stacklevel=2)
         for name, info in goft.items():
             grid = (window * info["wl0"] / const.c + info["wl0"]).cgs
+            _warn_of_transitions_beyond(name, info, grid)
             # One line needs no workers.
             spectra = band_spectra(_line_as_band(info, logT_grid, logN_grid, args.abundance),
                                    em_tv, density, velocity, grid, n_workers=1)

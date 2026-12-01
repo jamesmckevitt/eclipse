@@ -84,16 +84,21 @@ def test_a_theoretical_line_named_at_its_wavelength_is_synthesised(fake_fiasco, 
     assert not [w for w in recwarn if "Fe12_195.1205" in str(w.message)]
 
 
-def test_of_two_transitions_at_one_wavelength_the_brighter_is_taken(fake_fiasco):
+def test_two_transitions_at_one_wavelength_are_summed_there(fake_fiasco):
     goft, _, _ = compute_goft_fiasco(["Fe12_186.883"], **GRID)
     assert goft["Fe12_186.883"]["transition"] == 3
+    np.testing.assert_allclose(goft["Fe12_186.883"]["g_tn"], 0.83e-24 * (1e-10 + 1e-5),
+                               rtol=1e-12)
 
 
-def test_of_two_lines_matching_a_name_to_its_digits_the_brighter_is_taken(fake_fiasco, capsys):
+def test_two_lines_matching_a_name_to_its_digits_are_summed_at_the_brighter(fake_fiasco,
+                                                                            capsys):
     """219.44 is nearer the faint line at 219.442 than the bright one at 219.437."""
     goft, _, _ = compute_goft_fiasco(["Fe12_219.44"], **GRID)
     assert goft["Fe12_219.44"]["transition"] == 4
     assert goft["Fe12_219.44"]["wl0"].to_value(u.AA) == pytest.approx(219.437)
+    np.testing.assert_allclose(goft["Fe12_219.44"]["g_tn"], 0.83e-24 * (1.0 + 1e-4),
+                               rtol=1e-12)
     assert "lines at 219.4370, 219.4420 Angstrom match" in capsys.readouterr().out
 
 
@@ -112,7 +117,7 @@ def test_a_name_off_every_line_gets_the_nearest_observed_with_a_warning(fake_fia
 
 def test_one_line_named_twice_is_refused_whatever_the_names(fake_fiasco):
     """Both would be synthesised and summed, which doubles the line."""
-    with pytest.raises(ValueError, match="are the same line"):
+    with pytest.raises(ValueError, match="both hold CHIANTI's line"):
         compute_goft_fiasco(["Fe12_195.1190", "Fe12_195.12"], **GRID)
 
 
@@ -159,7 +164,7 @@ def test_a_theoretical_line_of_chianti_is_synthesised_where_it_is_named():
 
 
 @chianti
-def test_a_name_to_two_decimals_gets_the_brightest_line_it_matches():
+def test_a_name_to_two_decimals_is_placed_at_the_brightest_line_it_matches():
     """Fe XII has the strong 219.437 and a line 1e4 times fainter at 219.442, nearer 219.44."""
     goft, _, _ = compute_goft_fiasco(["Fe12_219.44"], **GRID)
     assert goft["Fe12_219.44"]["wl0"].to_value(u.AA) == pytest.approx(219.437)
