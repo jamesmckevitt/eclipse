@@ -57,14 +57,14 @@ Here is the true velocity, and the velocity measured with the default start and 
 
 A blend's fit begins from a guess for each line, and that guess can help determine which fit it ends with. `start` sets how the guess is made. It only sets where the fit begins. In the fit itself every line can move and change its width and height, unless it is tied to another line or held within limits.
 
-The four starts differ in where they put the lines and how bright they make them:
+The four starts differ only in where each line starts and how bright it starts:
 
-- `search`, the default, shifts all the lines by the same velocity, so they keep their rest spacing, to where the most light falls under them. The primary starts at the spectrum's peak height, and every other line at 15% of it.
-- `rest` starts each line at its rest wavelength, with no shift, and with the same heights as `search`. It suits a faint blend, as in the example above.
-- `model` keeps the heights of `search` in proportion, the primary bright and the others at 15% of it, and finds the overall brightness that fits best. Use it when the primary is the strongest line, for example a line with a weak or absent neighbour 1 to 2 sigma away, or a noisy blend of three lines.
-- `data` finds each line's height separately, so the starting heights come from the spectrum and not from the 15%. Use it for crowded windows of lines of similar brightness.
+- `search`, the default, starts all the lines shifted by the same velocity, so they keep their rest spacing, at the shift where the most light falls under them. It starts the primary at the spectrum's peak height, and every other line at 15% of it.
+- `rest` starts each line at its rest wavelength, with no shift, and at the same heights as `search`. It suits a faint blend, as in the example above.
+- `model` starts the lines at the heights of `search` in proportion, the primary bright and the others at 15% of it, scaled together to the overall brightness that fits best. Use it when the primary is the strongest line, for example a line with a weak or absent neighbour 1 to 2 sigma away, or a noisy blend of three lines.
+- `data` starts each line at its own height, found from the spectrum, instead of at 15% of the primary. Use it for crowded windows of lines of similar brightness.
 
-`model` and `data` choose their start with a quick fit before the main one. Like `search`, they shift all the lines by the same velocity. At every shift and every width, they fit the lines' heights and the background to the spectrum. This takes little time, as the shapes of the lines are fixed. The main fit then starts from the shift, width and heights that fitted best. A line the quick fit gives no light starts at 15% of the peak.
+To find their starting points, `model` and `data` do a quick fit before the main one. Like `search`, they keep all the lines shifted by the same velocity. At every shift and every width, they fit the lines' heights and the background to the spectrum. This takes little time, as the shapes of the lines are fixed. The main fit then starts from the shift, width and heights that fitted best. If the quick fit gives a line no light, that line starts at 15% of the peak.
 
 ## The fit
 
