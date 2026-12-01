@@ -51,15 +51,15 @@ def _run(tmp_path, monkeypatch, config):
 @pytest.mark.parametrize("det", [Detector_SWC(), Detector_EIS(),
                                  Detector_SWC(ccd_temperature=-100 * u.deg_C)])
 def test_the_default_pair_energy_is_the_silicon_law(det):
-    """w(T) = 3.71 - 0.0006 (T - 300) eV, to the last bit."""
+    """w(T) = 3.66 - 0.00048 (T - 300) eV, to the last bit."""
     temp_k = det.ccd_temperature.to_value(u.K, equivalencies=u.temperature())
     wavelength = np.linspace(170, 212, 7) * u.AA
     photon_ev = (const.h * const.c / wavelength).to_value(u.eV)
     np.testing.assert_array_equal(electrons_per_photon(wavelength, det),
-                                  photon_ev / (3.71 - 0.0006 * (temp_k - 300.0)))
+                                  photon_ev / (3.66 - 0.00048 * (temp_k - 300.0)))
     assert det.si_fano == 0.115 == DETECTOR_MATERIALS["silicon"]["fano_factor"]
     # Filled in from the material, so a run records the values it used.
-    assert det.fano_factor == 0.115 and det.pair_energy_300k == 3.71 * u.eV
+    assert det.fano_factor == 0.115 and det.pair_energy_300k == 3.66 * u.eV
 
 
 def test_electrons_per_photon_takes_any_object_with_a_ccd_temperature():

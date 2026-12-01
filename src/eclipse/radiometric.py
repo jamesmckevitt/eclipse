@@ -1143,7 +1143,7 @@ def add_visible_stray_light(electrons: NDCube, t_exp: u.Quantity, det, sim, tel=
 
     # A detected visible photon frees exactly one electron: its couple of eV
     # is below the 3.7 eV per electron-hole pair, so the EUV model with a
-    # Fano spread does not apply (it would give 0.55).
+    # Fano spread does not apply (it would give 0.56).
     vis_incident = n_vis_ph.to_value(u.photon / u.pixel)
     if noise:
         vis_photons_detected = np.random.binomial(

@@ -81,7 +81,7 @@ Used by [full-CCD frames](../observe/full-ccd-frames.md); a run uses them only a
 | Setting | Default | Source |
 | --- | --- | --- |
 | `detector.fano_factor` | 0.115, for silicon | Not recorded |
-| `detector.pair_energy_300k`, `detector.pair_energy_slope` | 3.71 eV and -0.0006 eV per K, for silicon | Not recorded |
+| `detector.pair_energy_300k`, `detector.pair_energy_slope` | 3.66 eV and -0.00048 eV per K, for silicon | Scholze et al. (1998), J. Appl. Phys. 84, 2926, for photons of 50 to 1500 eV; slope of -0.0131 per cent per K from Lowe and Sareen (2007), Nucl. Instrum. Methods A 576, 367 |
 | `filter.visible_decade_thickness` | 170 Angstrom, so visible light falls by a factor 10 per 170 Angstrom of aluminium, times the mesh | Not recorded |
 | `simulation.pinhole_visible_wavelength` | 600 nm | Not recorded |
 

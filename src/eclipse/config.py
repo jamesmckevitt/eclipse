@@ -25,12 +25,14 @@ from importlib.resources import files
 
 # Properties of each detector material, the defaults for a detector's
 # `fano_factor`, `pair_energy_300k` and `pair_energy_slope`. In silicon the
-# pair energy is 3.71 eV at 300 K and rises by 0.0006 eV per kelvin of cooling.
+# pair energy is 3.66 eV at room temperature, taken as 300 K, for photons of 50 to
+# 1500 eV (Scholze et al. 1998), and rises by 0.0131 per cent per kelvin of
+# cooling (Lowe and Sareen 2007), about 0.00048 eV per kelvin.
 DETECTOR_MATERIALS = {
     "silicon": {
         "fano_factor": 0.115,
-        "pair_energy_300k": 3.71 * u.eV,
-        "pair_energy_slope": -0.0006 * u.eV / u.K,
+        "pair_energy_300k": 3.66 * u.eV,
+        "pair_energy_slope": -0.00048 * u.eV / u.K,
     }
 }
 
@@ -154,8 +156,8 @@ def _check_detector_material(det, section: str) -> None:
                              or not np.isfinite(fano) or fano < 0):
         raise ValueError(f"{section}.fano_factor must be a number, zero or more, or left out "
                          f"for the material's; got {fano!r}.")
-    for name, unit, example in (("pair_energy_300k", u.eV, "3.71 eV"),
-                                ("pair_energy_slope", u.eV / u.K, "-0.0006 eV / K")):
+    for name, unit, example in (("pair_energy_300k", u.eV, "3.66 eV"),
+                                ("pair_energy_slope", u.eV / u.K, "-0.00048 eV / K")):
         value = getattr(det, name)
         if value is not None and not (isinstance(value, u.Quantity) and value.isscalar
                                       and value.unit.is_equivalent(unit)
@@ -680,6 +682,9 @@ _SCAN_SOURCE = ("SOLC-EUVST-MSSL-RS-0002 v2.0 for the range. The read-out times 
                 "overscan")
 _CTE_SOURCE = ("Not recorded. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1 requires more than "
                "0.999993; SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, gives 0.99999 as typical")
+_PAIR_ENERGY_SOURCE = ("Scholze et al. (1998), J. Appl. Phys. 84, 2926, for photons of 50 to "
+                       "1500 eV; slope of -0.0131 per cent per K from Lowe and Sareen (2007), "
+                       "Nucl. Instrum. Methods A 576, 367")
 _NOT_RECORDED = "Not recorded"
 
 
@@ -857,7 +862,7 @@ class Detector_SWC:
     pair_energy_300k, pair_energy_slope : u.Quantity or None
         Energy to free one electron-hole pair at 300 K, and its change per
         kelvin, which set the electrons each photon frees. Default None, for
-        the material's in :data:`DETECTOR_MATERIALS` (3.71 eV and -0.0006 eV
+        the material's in :data:`DETECTOR_MATERIALS` (3.66 eV and -0.00048 eV
         per kelvin for silicon).
     dispersion : tuple of float
         Wavelength in Angstrom against position along the dispersion in mm
@@ -976,10 +981,10 @@ class Detector_SWC:
         metadata={"source": _NOT_RECORDED})
     pair_energy_300k: u.Quantity | None = field(
         default=None, kw_only=True,
-        metadata={"source": _NOT_RECORDED, "unit": "eV"})
+        metadata={"source": _PAIR_ENERGY_SOURCE, "unit": "eV"})
     pair_energy_slope: u.Quantity | None = field(
         default=None, kw_only=True,
-        metadata={"source": _NOT_RECORDED, "unit": "eV per K"})
+        metadata={"source": _PAIR_ENERGY_SOURCE, "unit": "eV per K"})
     # SW focal plane, modelled by eclipse.readout.
     dispersion: tuple = field(
         default=DISPERSION_COEFFICIENTS, kw_only=True,
