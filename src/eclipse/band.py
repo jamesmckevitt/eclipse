@@ -513,6 +513,24 @@ def _serves(path: Path, band, logT_grid, logN_grid, abundance, dbase_root) -> Op
     return None
 
 
+def _from_another_database(path: Path) -> Optional[str]:
+    """
+    How the CHIANTI database of the lines in `path` differs from fiasco's default.
+
+    None if they are the same.
+    """
+    import fiasco
+
+    with h5py.File(path, "r") as f:
+        recorded = Path(str(f.attrs["hdf5_dbase_root"])).expanduser().resolve()
+    # Resolved, so a link or a relative path to the same file is the same database.
+    default = Path(str(fiasco.defaults["hdf5_dbase_root"])).expanduser().resolve()
+    if recorded == default:
+        return None
+    return (f"was worked out from the CHIANTI database at {recorded}, and fiasco now reads "
+            f"{default}")
+
+
 def band_lines_for(path: str | Path, band: Sequence[float], logT_grid: np.ndarray,
                    logN_grid: np.ndarray, abundance: str = "sun_coronal_2021_chianti",
                    n_workers: int = 0, hdf5_dbase_root=None,
@@ -545,6 +563,12 @@ def band_lines_for(path: str | Path, band: Sequence[float], logT_grid: np.ndarra
     ValueError
         If the file exists and does not serve. It is not replaced, as the
         whole SW band takes hours to compute.
+
+    Notes
+    -----
+    With no `hdf5_dbase_root`, a file worked out from another CHIANTI
+    database than fiasco's default, for example after `fiascorc` is
+    changed, is worked out again from the default and replaced.
     """
     path = Path(path).expanduser()
     band = tuple(float(value) for value in band)
@@ -553,8 +577,12 @@ def band_lines_for(path: str | Path, band: Sequence[float], logT_grid: np.ndarra
         if problem is not None:
             raise ValueError(f"{path} {problem}, so it does not serve this synthesis. Move "
                              f"it, or name another file for the band's lines.")
-        print(f"Reading the band's lines from {path}")
-        return read_band_lines(path)
+        # A named database has been compared with the file's in `_serves`.
+        other = None if hdf5_dbase_root is not None else _from_another_database(path)
+        if other is None:
+            print(f"Reading the band's lines from {path}")
+            return read_band_lines(path)
+        print(f"{path} {other}, so the band's lines are worked out again")
     print(f"Working out every line from {band[0]:g} to {band[1]:g} Angstrom, kept in {path}")
     if wider_grid is not None and not densities_on_grid(logN_grid, wider_grid):
         raise ValueError("wider_grid must have every density of logN_grid.")
