@@ -30,11 +30,13 @@ from .config import Simulation
 from .frame import (_response, _sorted_rows, detect, digitise,
                     expose_with_serial_overscan_with_wavelengths, expose_with_wavelengths,
                     pixel_solid_angle)
-from .radiometric import (_poisson_inverse_transform, across_slit_fwhm, photons_per_energy,
+from .radiometric import (_binomial_inverse_transform, _poisson_inverse_transform,
+                          _visible_stray_light_rate, across_slit_fwhm, photons_per_energy,
                           spatial_psf_fwhm)
 from .config import _FOCAL_PLANE_SETTINGS, _same_setting
 from .data_processing import _openings_along_the_slit
-from .readout import FocalPlane_SWC, ReadoutSequence, dark_current_time, serial_dark_shares
+from .readout import (FocalPlane_SWC, ReadoutSequence, _along_register, _column_transfer,
+                      dark_current_time, serial_dark_shares)
 from .sampling import light_onto_pixels, pixel_weights, pixel_weights_through
 from .utils import (_bin_edges, _fwhm_to_sigma, _get_software_version, distance_to_angle,
                     get_git_commit_id, usable_cpus)
@@ -322,10 +324,11 @@ class FullFrame:
     Attributes
     ----------
     rate : dict
-        Photons per second reaching each image pixel, (n_rows, n_columns).
+        EUV photons per second reaching each image pixel, (n_rows, n_columns).
     photons : dict
-        Photons in each pixel, including the parallel overscan rows. The
-        mean if `noise` was off.
+        EUV photons in each pixel, including the parallel overscan rows. The
+        mean if `noise` was off. Visible stray light is not among them, as
+        it is added to the electrons.
     dn : dict
         Frame as read out, in DN: the prescan, image and overscan of each
         output, (n_rows + parallel overscan, samples per row). NaN in rows
@@ -333,7 +336,7 @@ class FullFrame:
     wavelength : dict
         Wavelength each image row records.
     photon_wavelength : dict
-        Wavelength of the mean energy of the photons in each pixel,
+        Wavelength of the mean energy of the EUV photons in each pixel,
         including the parallel overscan rows. Sets the electrons they free.
     photon_rms_wavelength : dict
         Wavelength of the root mean square energy of the same photons. Sets
@@ -341,8 +344,8 @@ class FullFrame:
     exposure : u.Quantity
     slit_position, slit_width : u.Quantity
     settings : dict
-        Options the frame was made with, the prescan and overscan sizes in
-        `dn`, and the read-out `windows` and `dump_rows`.
+        Options the frame was made with, including `vis_sl`, the prescan and
+        overscan sizes in `dn`, and the read-out `windows` and `dump_rows`.
     field_angle : dict
         Angle along the slit of each image column from the slit centre,
         positive toward solar north in nominal observations. Columns count
@@ -400,9 +403,63 @@ def lay_out_register(image_dn: np.ndarray, det, noise: bool = True,
                            image_dn[:, half:], pieces[3]], axis=1)
 
 
+def _register_columns(n_columns: int, det) -> Tuple[np.ndarray, np.ndarray]:
+    """Samples of the image columns and of the serial overscan in a row from `lay_out_register`."""
+    half = (n_columns + 1) // 2
+    prescan, overscan = det.serial_prescan, det.serial_overscan
+    image = np.concatenate([np.arange(prescan, prescan + half),
+                            np.arange(prescan + half + 2 * overscan,
+                                      prescan + 2 * overscan + n_columns)])
+    return image, np.arange(prescan + half, prescan + half + 2 * overscan)
+
+
+def _stray_light_photons(visible_rate: float, focal_plane: FocalPlane_SWC, ccd: str,
+                         exposure: u.Quantity, sequence: ReadoutSequence):
+    """
+    Mean visible stray light photons in each pixel of one CCD.
+
+    `visible_rate` photons per second reach every pixel of the rows the
+    baffle leaves lit. They are collected and carried down the columns and
+    along the serial register as the EUV light is, during the exposure and,
+    without a shutter, during the clear and read-out.
+
+    Returns
+    -------
+    image : np.ndarray
+        `(n_rows + parallel_overscan_rows, n_columns)`.
+    overscan : np.ndarray or None
+        Photons whose charge the serial register carries into its overscan,
+        `(n_rows + parallel_overscan_rows, 2 * serial_overscan)`, or None
+        with `cte_serial` 1 or no serial overscan.
+    """
+    rate = np.zeros((focal_plane.n_rows, focal_plane.n_columns))
+    first, last = focal_plane.lit_rows(ccd)
+    rate[first:last + 1] = visible_rate
+    carried = _column_transfer(focal_plane.n_rows, exposure, sequence)(rate)
+    if sequence.cte_serial != 1 and sequence.serial_overscan:
+        return _along_register(carried, sequence, overscan=sequence.serial_overscan)
+    return _along_register(carried, sequence), None
+
+
+def _detected_visible(photons: np.ndarray, det, noise: bool,
+                      common_random_numbers: bool) -> np.ndarray:
+    """
+    Electrons from visible photons with mean `photons`, one per detected photon.
+
+    As in `eclipse.radiometric.add_visible_stray_light`, the photons are a
+    Poisson draw, and each is detected with probability `det.qe_vis`.
+    """
+    if not noise:
+        return photons * det.qe_vis
+    if common_random_numbers:
+        return _binomial_inverse_transform(_poisson_inverse_transform(photons),
+                                           det.qe_vis).astype(float)
+    return np.random.binomial(np.random.poisson(photons), det.qe_vis).astype(float)
+
+
 # Arguments of `full_ccd_frame` that a `Simulation` sets.
 _FROM_SIMULATION = ("slit_width", "psf", "spectral_psf", "noise", "psf_boundary",
-                    "slit_mask")
+                    "slit_mask", "vis_sl")
 
 # `Simulation` fields a frame ignores. The `exposure` argument replaces
 # `expos`, and the wavelengths come from the focal plane.
@@ -536,7 +593,8 @@ def full_ccd_frame(synthesis_path: str | Path, lines: Optional[BandLines] = None
                    psf_boundary: str = "replicate", slit_mask: bool = False,
                    windows: Optional[Sequence[Tuple[int, int]]] = (),
                    dump_rows: Optional[int] = None,
-                   common_random_numbers: bool = False) -> FullFrame:
+                   common_random_numbers: bool = False,
+                   vis_sl: u.Quantity = 0 * u.photon / (u.s * u.cm**2)) -> FullFrame:
     """
     Full-CCD frame of the SW camera from the spectra of a synthesis file.
 
@@ -586,10 +644,11 @@ def full_ccd_frame(synthesis_path: str | Path, lines: Optional[BandLines] = None
         every CPU this process may use.
     sim : Simulation, optional
         Source of `slit_width`, `psf`, `spectral_psf`, `noise`,
-        `psf_boundary` and `slit_mask`. Any of these also given here must
-        agree with it, even at its default. A `Simulation` has the PSF off
-        unless made with `psf=True`. Its `expos`, `n_iter` and `ncpu` are
-        not used, nor the pinhole settings with pinholes off. Default None.
+        `psf_boundary`, `slit_mask` and `vis_sl`. Any of these also given
+        here must agree with it, even at its default. A `Simulation` has the
+        PSF off unless made with `psf=True`. Its `expos`, `n_iter` and
+        `ncpu` are not used, nor the pinhole settings with pinholes off.
+        Default None.
     psf_boundary : str, optional
         What the PSF brings in from beyond the edges of the synthesis, as
         in a run. `"replicate"` (default) takes the Sun there to look like
@@ -619,6 +678,17 @@ def full_ccd_frame(synthesis_path: str | Path, lines: Optional[BandLines] = None
         differ only in their light, such as with and without the shutter,
         then share their noise. Seed NumPy with the same value before each
         frame. Slower. Default False. Keyword only.
+    vis_sl : u.Quantity, optional
+        Visible stray light before the filter, in photons per second per
+        cm2, as `Simulation.vis_sl`. It passes the filter's
+        `visible_light_throughput` and falls evenly on every pixel of the
+        rows the baffle leaves lit, during the exposure and, without a
+        shutter, during the clear and read-out. Each photon is detected
+        with probability `det.qe_vis` and frees one electron. It is added
+        to the electrons, so `photons` and the photon wavelengths hold the
+        EUV light alone. It is drawn after the rest of the frame, so with
+        `common_random_numbers` the rest of the noise is that of the frame
+        without it. Default 0. Keyword only.
 
     Returns
     -------
@@ -642,10 +712,11 @@ def full_ccd_frame(synthesis_path: str | Path, lines: Optional[BandLines] = None
         match `det` or has a tilted slit image. With `sim`, if an argument
         given differs from the `Simulation`, or the `Simulation` asks for
         something the frame does not model: an
-        instrument other than SWC, pinholes, visible stray light, or a
-        field a subclass adds. One error lists every such setting. Also if
-        a window is not two rows on the CCD, the first no later than the
-        last, or `dump_rows` is not a whole number, zero or more.
+        instrument other than SWC, pinholes, or a field a subclass adds.
+        One error lists every such setting. Also if a window is not two
+        rows on the CCD, the first no later than the last, `dump_rows` is
+        not a whole number, zero or more, or `vis_sl` is not a photon flux,
+        zero or more.
 
     Warns
     -----
@@ -690,6 +761,13 @@ def full_ccd_frame(synthesis_path: str | Path, lines: Optional[BandLines] = None
                 and value.value > 0):
             raise ValueError(f"{name} must be a finite {unit.physical_type} above zero, got "
                              f"{value}.")
+    vis_sl = u.Quantity(vis_sl)
+    flux = u.photon / (u.s * u.cm**2)
+    if not (vis_sl.isscalar and vis_sl.unit.is_equivalent(flux) and np.isfinite(vis_sl.value)
+            and vis_sl.value >= 0):
+        raise ValueError(f"vis_sl must be a finite photon flux, zero or more, such as "
+                         f"1e4 photon / (s cm2), got {vis_sl}.")
+    vis_sl = vis_sl.to(flux)
     openings = _openings_along_the_slit(telescope, slit_width) if slit_mask else None
     sequence = _readout_sequence(det, windows, dump_rows)
     if (focal_plane.n_rows, focal_plane.n_columns) != (det.n_rows, det.n_columns):
@@ -747,6 +825,8 @@ def full_ccd_frame(synthesis_path: str | Path, lines: Optional[BandLines] = None
     draw = _poisson_inverse_transform if common_random_numbers else np.random.poisson
     frame = {"rate": {}, "photons": {}, "dn": {}, "wavelength": {}, "photon_wavelength": {},
              "photon_rms_wavelength": {}, "field_angle": {}}
+    # Each CCD's electrons in the image and serial overscan, for the stray light.
+    detected = {}
     for ccd in CCDS:
         image_rate = rate[ccd].T                                          # (rows, columns)
         wavelength = focal_plane.wavelength(rows, ccd)
@@ -773,14 +853,16 @@ def full_ccd_frame(synthesis_path: str | Path, lines: Optional[BandLines] = None
         electrons = detect(drawn, mean_wavelength, dark_time, det, noise=noise,
                            rms_wavelength=rms_wavelength,
                            common_random_numbers=common_random_numbers)
-        overscan_dn = None
+        overscan_dn = trail_electrons = None
         if overscan is not None:
             trail, trail_wavelength, trail_rms = overscan
             trail = draw(trail).astype(float) if noise else trail
-            overscan_dn = digitise(detect(trail, trail_wavelength,
-                                          dark[:, np.newaxis] * dark_overscan, det,
-                                          noise=noise, rms_wavelength=trail_rms,
-                                          common_random_numbers=common_random_numbers), det)
+            trail_electrons = detect(trail, trail_wavelength,
+                                     dark[:, np.newaxis] * dark_overscan, det, noise=noise,
+                                     rms_wavelength=trail_rms,
+                                     common_random_numbers=common_random_numbers)
+            overscan_dn = digitise(trail_electrons, det)
+        detected[ccd] = electrons, trail_electrons
         frame["rate"][ccd] = image_rate
         frame["photons"][ccd] = drawn
         dn = lay_out_register(digitise(electrons, det), det, noise=noise,
@@ -793,6 +875,24 @@ def full_ccd_frame(synthesis_path: str | Path, lines: Optional[BandLines] = None
         frame["photon_rms_wavelength"][ccd] = rms_wavelength
         frame["field_angle"][ccd] = focal_plane.field_angle(np.arange(focal_plane.n_columns),
                                                             ccd)
+    visible_rate = _visible_stray_light_rate(vis_sl, det, telescope).to_value(
+        u.photon / (u.s * u.pixel))
+    if visible_rate > 0:
+        # Drawn after the rest of the frame, whose draws are then those of the
+        # frame without stray light.
+        image_samples, overscan_samples = _register_columns(focal_plane.n_columns, det)
+        for ccd in CCDS:
+            electrons, trail_electrons = detected[ccd]
+            image, trail = _stray_light_photons(visible_rate, focal_plane, ccd, exposure,
+                                                sequence)
+            dn = frame["dn"][ccd]
+            dn[:, image_samples] = digitise(
+                electrons + _detected_visible(image, det, noise, common_random_numbers), det)
+            if trail is not None:
+                dn[:, overscan_samples] = digitise(
+                    trail_electrons + _detected_visible(trail, det, noise,
+                                                        common_random_numbers), det)
+            dn[unread] = np.nan
     return FullFrame(**frame, exposure=u.Quantity(exposure),
                      slit_position=u.Quantity(slit_position), slit_width=u.Quantity(slit_width),
                      settings={"psf": bool(psf), "spectral_psf": spectral_psf,
@@ -806,7 +906,8 @@ def full_ccd_frame(synthesis_path: str | Path, lines: Optional[BandLines] = None
                                "parallel_overscan_rows": det.parallel_overscan_rows,
                                "windows": [list(window) for window in sequence.windows],
                                "dump_rows": sequence.dump_rows,
-                               "common_random_numbers": bool(common_random_numbers)})
+                               "common_random_numbers": bool(common_random_numbers),
+                               "vis_sl": vis_sl})
 
 
 FRAME_FORMAT = "eclipse-full-ccd-frame"
@@ -816,7 +917,8 @@ def write_full_frame(frame: FullFrame, path: str | Path) -> Path:
     """
     Write a full-CCD frame to an HDF5 file.
 
-    The root attributes hold the settings, including the prescan and
+    The root attributes hold the settings, each quantity with its unit in
+    `<name>_unit`, including the prescan and
     overscan sizes in `dn` (`serial_prescan`, `serial_overscan` and
     `parallel_overscan_rows`), the rows read out and the clear (`windows`,
     an array of first and last rows, empty for every row, and `dump_rows`),
@@ -859,6 +961,9 @@ def write_full_frame(frame: FullFrame, path: str | Path) -> Path:
         for key, value in frame.settings.items():
             if key == "windows":
                 value = np.asarray(value, dtype=np.int64).reshape(-1, 2)
+            if isinstance(value, u.Quantity):
+                f.attrs[f"{key}_unit"] = str(value.unit)
+                value = value.value
             if key != "spectra":
                 f.attrs[key] = value
         # A file can hold more entries than an attribute has room for.

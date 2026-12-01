@@ -266,6 +266,29 @@ def test_a_frame_takes_the_run_files_settings(tmp_path, monkeypatch):
             eclipse.make_frame(job, name="job", frame={key: value})
 
 
+def test_a_frame_takes_the_run_files_stray_light(tmp_path, monkeypatch):
+    from eclipse import full_frame
+
+    monkeypatch.chdir(tmp_path)
+    with h5py.File(tmp_path / "syn.h5", "w"):
+        pass
+    taken = {}
+    monkeypatch.setattr(full_frame, "full_ccd_frame",
+                        lambda *args, **kwargs: taken.update(kwargs=kwargs))
+    monkeypatch.setattr(full_frame, "write_full_frame", lambda frame, path: path)
+    job = {"synthesis_file": "syn.h5",
+           "simulation": {"expos": "20 s", "vis_sl": "3e16 photon / (s cm2)"},
+           "frame": {"slit_position": "0 arcsec"}}
+    eclipse.make_frame(job, name="job")
+    assert u.isclose(taken["kwargs"]["vis_sl"], 3e16 * u.photon / (u.s * u.cm**2))
+    del job["simulation"]["vis_sl"]
+    eclipse.make_frame(job, name="job")
+    assert taken["kwargs"]["vis_sl"] == 0 * u.photon / (u.s * u.cm**2)
+    with pytest.raises(ValueError, match="one value"):
+        eclipse.make_frame(job, name="job", settings=["simulation.vis_sl=[0 photon / (s cm2), "
+                                                      "1e16 photon / (s cm2)]"])
+
+
 def test_a_frame_from_an_atmosphere_synthesises_the_band_under_the_slit(
         tmp_path, monkeypatch, atmosphere, fake_synthesis):
     from eclipse import full_frame

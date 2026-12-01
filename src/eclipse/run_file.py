@@ -529,7 +529,8 @@ def _observe_one(config: dict, name: str, source: Optional[str] = None,
 # ----------------------------------------------------------------------
 # Settings of the simulation: section a frame uses, besides its exposure and
 # slit width.
-_FRAME_SIMULATION_KEYS = ("psf", "spectral_psf", "noise", "psf_boundary", "slit_mask")
+_FRAME_SIMULATION_KEYS = ("psf", "spectral_psf", "noise", "psf_boundary", "slit_mask",
+                          "vis_sl")
 
 
 def _one_value(section: str, settings: dict) -> dict:

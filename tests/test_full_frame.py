@@ -599,7 +599,6 @@ def test_the_signature_keeps_its_plain_defaults():
 @pytest.mark.parametrize("settings, message", [
     ({"enable_pinholes": True, "pinhole_sizes": [5 * u.um], "pinhole_positions": [0.5]},
      "pinholes"),
-    ({"vis_sl": 1e3 * u.photon / (u.s * u.cm**2)}, "vis_sl"),
     ({"instrument": "EIS", "slit_width": 1 * u.arcsec}, "instrument 'EIS'"),
 ])
 def test_a_frame_refuses_a_simulation_asking_for_what_it_does_not_model(settings, message):
@@ -610,12 +609,13 @@ def test_a_frame_refuses_a_simulation_asking_for_what_it_does_not_model(settings
 
 
 def test_one_error_lists_every_unsupported_setting_and_conflict():
-    sim = Simulation(psf=True, vis_sl=1 * u.photon / (u.s * u.cm**2))
+    sim = Simulation(psf=True, vis_sl=1 * u.photon / (u.s * u.cm**2), readout_dark_current=False)
     with pytest.raises(ValueError) as error:
         full_ccd_frame("no_such_file.h5", None, 0.3 * u.Mm, 1 * u.s, sim=sim,
                        noise=False, spectral_psf="convolution", psf_boundary="zero",
-                       slit_mask=True)
-    for name in ("psf_boundary", "slit_mask", "vis_sl", "noise", "spectral_psf"):
+                       slit_mask=True, vis_sl=2 * u.photon / (u.s * u.cm**2))
+    for name in ("psf_boundary", "slit_mask", "vis_sl", "noise", "spectral_psf",
+                 "readout_dark_current"):
         assert name in str(error.value)
 
 
@@ -637,18 +637,17 @@ def test_a_subclass_cannot_hide_a_setting_by_changing_its_default():
     import dataclasses
 
     @dataclasses.dataclass
-    class Lit(Simulation):
-        vis_sl: u.Quantity = 1 * u.photon / (u.s * u.cm**2)
+    class ExposureOnly(Simulation):
+        readout_dark_current: bool = dataclasses.field(default=False, kw_only=True)
         expos: u.Quantity = 5 * u.s
 
-    dark = 0 * u.photon / (u.s * u.cm**2)
-    with pytest.raises(ValueError, match="vis_sl"):
-        _settings_from_simulation(Lit(), {}, 1 * u.s)
+    with pytest.raises(ValueError, match="readout_dark_current"):
+        _settings_from_simulation(ExposureOnly(), {}, 1 * u.s)
     with pytest.warns(UserWarning, match="sim.expos"):
-        _settings_from_simulation(Lit(vis_sl=dark), {}, 1 * u.s)
+        _settings_from_simulation(ExposureOnly(readout_dark_current=True), {}, 1 * u.s)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        _settings_from_simulation(Lit(vis_sl=dark), {}, 5 * u.s)
+        _settings_from_simulation(ExposureOnly(readout_dark_current=True), {}, 5 * u.s)
 
 
 def test_settings_a_frame_does_not_use_are_accepted():
@@ -659,12 +658,14 @@ def test_settings_a_frame_does_not_use_are_accepted():
     assert _settings_from_simulation(sim, {}, 1 * u.s)["psf"] is False
 
 
-def test_a_simulation_gives_the_frame_its_slit_width_psf_and_noise():
+def test_a_simulation_gives_the_frame_its_slit_width_psf_noise_and_stray_light():
     sim = Simulation(slit_width=0.4 * u.arcsec, psf=True, psf_boundary="zero",
-                     spectral_psf="convolution", noise=False)
+                     spectral_psf="convolution", noise=False,
+                     vis_sl=3e16 * u.photon / (u.s * u.cm**2))
     assert _settings_from_simulation(sim, {}, 1 * u.s) == {
         "slit_width": 0.4 * u.arcsec, "psf": True, "spectral_psf": "convolution", "noise": False,
-        "psf_boundary": "zero", "slit_mask": False}
+        "psf_boundary": "zero", "slit_mask": False,
+        "vis_sl": 3e16 * u.photon / (u.s * u.cm**2)}
 
 
 def test_an_argument_set_both_ways_must_agree_with_the_simulation():
@@ -673,7 +674,8 @@ def test_an_argument_set_both_ways_must_agree_with_the_simulation():
     sim = Simulation(slit_width=0.4 * u.arcsec, psf=False, spectral_psf="convolution",
                      noise=False)
     expected = {"slit_width": 0.4 * u.arcsec, "psf": False, "spectral_psf": "convolution",
-                "noise": False, "psf_boundary": "replicate", "slit_mask": False}
+                "noise": False, "psf_boundary": "replicate", "slit_mask": False,
+                "vis_sl": 0 * u.photon / (u.s * u.cm**2)}
     assert _settings_from_simulation(sim, {}, 1 * u.s) == expected
     assert _settings_from_simulation(sim, {"slit_width": 400 * u.mas, "psf": False,
                                            "noise": False, "psf_boundary": "replicate",
@@ -681,7 +683,8 @@ def test_an_argument_set_both_ways_must_agree_with_the_simulation():
     for given in ({"slit_width": 0.8 * u.arcsec}, {"psf": None}, {"noise": None},
                   {"slit_width": None}, {"slit_width": [0.2] * u.arcsec},
                   {"slit_width": 0.2 * u.arcsec}, {"psf": True},
-                  {"spectral_psf": "quadrature"}, {"noise": True}):
+                  {"spectral_psf": "quadrature"}, {"noise": True},
+                  {"vis_sl": 1 * u.photon / (u.s * u.cm**2)}):
         with pytest.raises(ValueError, match=f"{next(iter(given))} is"):
             full_ccd_frame("no_such_file.h5", None, 0.3 * u.Mm, 1 * u.s, sim=sim, **given)
     with pytest.raises(TypeError, match="must be a Simulation"):
@@ -932,3 +935,179 @@ def test_frames_differing_only_in_light_share_their_noise(uniform_synthesis):
 
     assert same_fraction(*frames(True)) > 0.9
     assert same_fraction(*frames(False)) < 0.5
+
+
+# Electrons per second the stray light frees in each lit pixel, in the tests
+# below: some 7200 DN a second, far above the 1 DN of rounding.
+_STRAY_ELECTRONS = 2e4
+
+
+def _stray_light(det, telescope):
+    """`vis_sl` giving `_STRAY_ELECTRONS` per second in each lit pixel."""
+    area = (det.pix_size * u.pix) ** 2
+    detected = det.qe_vis * telescope.filter.visible_light_throughput()
+    return (_STRAY_ELECTRONS / (detected * area.to_value(u.cm**2))) * u.photon / (u.s * u.cm**2)
+
+
+def _stray_frames(path, det, **options):
+    """Frames without and with the stray light of `_stray_light`, from one seed."""
+    telescope = Telescope_EUVST(resolution_budget="none")
+    made = []
+    for vis_sl in (0.0 * u.photon / (u.s * u.cm**2), _stray_light(det, telescope)):
+        np.random.seed(11)
+        made.append(full_ccd_frame(path, slit_position=0.3 * u.Mm, exposure=1 * u.s, det=det,
+                                   telescope=telescope, psf=False, n_workers=1, vis_sl=vis_sl,
+                                   **options))
+    return made
+
+
+def _image_samples(det):
+    """Samples of the image columns in a row of `dn`, for a CCD of 64 columns."""
+    pre, over = det.serial_prescan, det.serial_overscan
+    return np.r_[pre:pre + 32, pre + 32 + 2 * over:pre + 64 + 2 * over]
+
+
+def _overscan_samples(det):
+    """Serial overscan samples in a row of `dn`, for a CCD of 64 columns."""
+    pre, over = det.serial_prescan, det.serial_overscan
+    return np.arange(pre + 32, pre + 32 + 2 * over)
+
+
+def _stray_seconds(det, ccd, exposure):
+    """
+    Seconds each packet of one CCD spends on lit rows, summed directly.
+
+    The exposure, with a shutter. Without one, also a row transfer on each
+    lit row the packet crosses in the clear, and the dwell after each row
+    transfer of the read-out while it is on a lit row.
+    """
+    from eclipse.readout import ReadoutSequence
+
+    focal_plane = FocalPlane_SWC.from_detector(det)
+    sequence = ReadoutSequence.from_detector(det)
+    n_rows = det.n_rows
+    first, last = focal_plane.lit_rows(ccd)
+    lit = np.zeros(n_rows, dtype=bool)
+    lit[first:last + 1] = True
+    seconds = np.zeros(n_rows + det.parallel_overscan_rows)
+    seconds[:n_rows] = exposure * lit
+    if det.shutter:
+        return seconds
+    dwell = sequence.dwell(n_rows)
+    transfer = det.row_transfer_time.to_value(u.s)
+    for packet in range(seconds.size):
+        # The clear brings the packet down from the rows above its own.
+        above = np.arange(packet + 1, min(packet + sequence.dump_rows, n_rows - 1) + 1)
+        seconds[packet] += transfer * lit[above].sum()
+        # Read-out transfer k leaves it on row packet - k for dwell[k - 1].
+        for k in range(1, packet + 1):
+            if packet - k < n_rows and lit[packet - k]:
+                seconds[packet] += dwell[k - 1]
+    return seconds
+
+
+@pytest.mark.parametrize("shutter", [True, False])
+def test_uniform_stray_light_adds_its_electrons_to_every_lit_pixel(uniform_synthesis, shutter):
+    """With a shutter only over the exposure; without one also in the clear and read-out.
+
+    Without noise, each packet's DN rise by the stray electrons over its time
+    on lit rows, to within the 1 DN of rounding both frames. The line, on
+    the left CCD, is the same in both frames.
+    """
+    det = Detector_SWC(n_columns=64, shutter=shutter)
+    without, with_stray = _stray_frames(uniform_synthesis, det, noise=False)
+    gain = det.gain_e_per_dn.to_value(u.electron / u.DN)
+    image, overscan = _image_samples(det), _overscan_samples(det)
+    for ccd in ("left", "right"):
+        seconds = _stray_seconds(det, ccd, 1.0)
+        rise = with_stray.dn[ccd] - without.dn[ccd]
+        expected = _STRAY_ELECTRONS * seconds / gain
+        assert np.all(np.abs(rise[:, image] - expected[:, np.newaxis]) <= 1.0)
+        assert np.all(rise[:, :det.serial_prescan] == 0) and np.all(rise[:, overscan] == 0)
+        assert np.array_equal(with_stray.photons[ccd], without.photons[ccd])
+        assert np.array_equal(with_stray.photon_wavelength[ccd], without.photon_wavelength[ccd])
+        exposed = _stray_seconds(Detector_SWC(n_columns=64), ccd, 1.0)
+        if shutter:
+            assert np.array_equal(seconds, exposed) and np.any(seconds == 0)
+        else:
+            # Each packet exposed on a lit row gains at least 0.011 s in the
+            # clear and read-out, some 80 DN.
+            assert np.all((seconds - exposed)[exposed > 0] > 0.011)
+    assert without.photons["left"].any() and not without.photons["right"].any()
+    assert with_stray.settings["vis_sl"] == _stray_light(det, Telescope_EUVST())
+    assert without.settings["vis_sl"] == 0 * u.photon / (u.s * u.cm**2)
+
+
+def test_stray_light_trails_along_the_serial_register_into_the_overscan(uniform_synthesis):
+    """Each row's stray charge is kept, shared between its image pixels and the overscan.
+
+    Each of the 104 samples summed can be 1 DN off from rounding both frames.
+    """
+    det = Detector_SWC(n_columns=64, cte_serial=0.999)
+    without, with_stray = _stray_frames(uniform_synthesis, det, noise=False)
+    gain = det.gain_e_per_dn.to_value(u.electron / u.DN)
+    seconds = _stray_seconds(det, "right", 1.0)
+    rise = with_stray.dn["right"] - without.dn["right"]
+    lit = seconds > 0
+    assert np.all(rise[lit][:, _overscan_samples(det)].sum(axis=1) > 100)
+    samples = np.concatenate([_image_samples(det), _overscan_samples(det)])
+    assert np.all(np.abs(rise[:, samples].sum(axis=1) - 64 * _STRAY_ELECTRONS * seconds / gain)
+                  <= samples.size)
+
+
+def test_stray_light_written_to_a_frame_file_keeps_its_unit(uniform_synthesis, tmp_path):
+    import h5py
+
+    det = Detector_SWC(n_columns=64)
+    _, frame = _stray_frames(uniform_synthesis, det, noise=False)
+    path = write_full_frame(frame, tmp_path / "frame.h5")
+    with h5py.File(path) as f:
+        vis_sl = f.attrs["vis_sl"] * u.Unit(f.attrs["vis_sl_unit"])
+    assert u.isclose(vis_sl, frame.settings["vis_sl"], rtol=1e-15)
+
+
+def test_stray_light_is_drawn_after_the_rest_of_the_frame(uniform_synthesis):
+    """From one seed, the frame with stray light has the other's noise and its own Poisson noise.
+
+    A detected visible photon frees one electron, so the stray electrons have
+    a variance equal to their mean, here some 2600 DN^2 against the 1/6 DN^2
+    of rounding. Some 48,000 lit pixels on the right CCD, where the line is
+    not, give the variance to 0.7 per cent.
+    """
+    det = Detector_SWC(n_columns=64)
+    for common in (False, True):
+        without, with_stray = _stray_frames(uniform_synthesis, det,
+                                            common_random_numbers=common)
+        gain = det.gain_e_per_dn.to_value(u.electron / u.DN)
+        assert np.array_equal(with_stray.dn["left"][:, :det.serial_prescan],
+                              without.dn["left"][:, :det.serial_prescan])
+        assert np.array_equal(with_stray.photons["left"], without.photons["left"])
+        lit = _stray_seconds(det, "right", 1.0) > 0
+        rise = (with_stray.dn["right"] - without.dn["right"])[lit][:, _image_samples(det)] * gain
+        assert rise.mean() == pytest.approx(_STRAY_ELECTRONS, rel=3e-3)
+        assert rise.var() == pytest.approx(_STRAY_ELECTRONS, rel=0.04)
+
+
+def test_a_frame_without_stray_light_is_unchanged(uniform_synthesis):
+    """A zero `vis_sl`, given or not, makes the same draws, so the next draw is the same too."""
+    det = Detector_SWC(n_columns=64, shutter=False)
+    common = dict(slit_position=0.3 * u.Mm, exposure=1 * u.s, det=det, n_workers=1,
+                  telescope=Telescope_EUVST(resolution_budget="none"),
+                  common_random_numbers=True)
+    np.random.seed(3)
+    plain = full_ccd_frame(uniform_synthesis, **common)
+    after_plain = np.random.random()
+    np.random.seed(3)
+    dark = full_ccd_frame(uniform_synthesis, vis_sl=0 * u.photon / (u.s * u.m**2),
+                          sim=Simulation(psf=True, vis_sl=0 * u.photon / (u.s * u.cm**2)),
+                          **common)
+    assert np.random.random() == after_plain
+    _same_frames(plain, dark)
+
+
+@pytest.mark.parametrize("vis_sl", [-1 * u.photon / (u.s * u.cm**2), 1 * u.photon / u.s,
+                                    np.inf * u.photon / (u.s * u.cm**2), 5.0])
+def test_stray_light_is_checked_before_the_synthesis_is_read(vis_sl):
+    with pytest.raises(ValueError, match="vis_sl must be a finite photon flux"):
+        full_ccd_frame("not_there.h5", slit_position=0 * u.arcsec, exposure=1 * u.s,
+                       vis_sl=vis_sl)
