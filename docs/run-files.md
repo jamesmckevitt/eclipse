@@ -1,6 +1,6 @@
 # Run files
 
-A run file is a YAML file that describes a whole job. It gives the simulation to synthesise, how to observe it, and the full-CCD frame to make. One command does every step:
+A run file tells ECLIPSE what to do. It is a YAML file that describes a whole job. It gives the simulation to synthesise, how to observe it, and the full-CCD frame to make. You then do every step with one command:
 
 ```bash
 eclipse run job.yaml
@@ -8,15 +8,17 @@ eclipse run job.yaml
 
 ## Installing
 
+To install ECLIPSE, run:
+
 ```bash
 pip install eclipse
 ```
 
-ECLIPSE needs Python 3.11 or later. The first synthesis offers to download and build the CHIANTI atomic database for [fiasco](https://fiasco.readthedocs.io/).
+ECLIPSE needs Python 3.11 or later. The first time you synthesise, ECLIPSE offers to download and build the CHIANTI atomic database for [fiasco](https://fiasco.readthedocs.io/).
 
 ## What a run file holds
 
-A run file is the [configuration file](observe/simulate.md#the-run-file) of a run, with an atmosphere to synthesise in place of a synthesis file:
+A run file is the [configuration file](observe/simulate.md#the-run-file) of a run, but with an atmosphere to synthesise in place of a synthesis file. Here is a short one:
 
 ```yaml
 instrument: SWC
@@ -33,11 +35,13 @@ simulation:
   psf: True
 ```
 
-The `synthesis:` section takes the options of [`synthesise-spectra`](emission/mhd.md), with underscores in place of dashes, such as `lines`, `crop_z` or `position`. The [run file settings](reference/run-file-settings.md) lists the other settings.
+The `synthesis:` section takes the options of [`synthesise-spectra`](emission/mhd.md), with underscores in place of dashes, such as `lines`, `crop_z` or `position`. You can find the other settings in [run file settings](reference/run-file-settings.md).
 
-A run file can name an `emission_measure`, a [DEM or VDEM](emission/dem.md), in place of the `atmosphere`, with `electron_density` or `pressure` in its `synthesis:` section.
+To synthesise a [DEM or VDEM](emission/dem.md) instead, name an `emission_measure` in place of the `atmosphere`. Then give `electron_density` or `pressure` in the `synthesis:` section.
 
 ## The commands
+
+These commands do the steps a run file describes:
 
 | Command | What it does |
 | --- | --- |
@@ -48,13 +52,15 @@ A run file can name an `emission_measure`, a [DEM or VDEM](emission/dem.md), in 
 | `eclipse atmosphere ...` | Writes or inspects [atmosphere files](files/atmosphere.md) |
 | `eclipse science-cases ...` | Writes run files for the science cases |
 
-The synthesis goes to `run/input/<run file name>.h5`, unless `synthesis_file` names another, and the results to `run/result/<run file name>.h5`. `eclipse --help` lists the options.
+The synthesis is written to `run/input/<run file name>.h5`, unless `synthesis_file` names another file. The results are written to `run/result/<run file name>.h5`. `eclipse --help` lists the options.
 
 ## Sweeping a setting
 
-A setting given as a list of values is swept, and ECLIPSE runs every combination. See [The run file](observe/simulate.md#the-run-file).
+If you give a setting as a list of values, ECLIPSE sweeps it and runs every combination. There is an example in [The run file](observe/simulate.md#the-run-file).
 
 ## Changing a setting from the command line
+
+To change a setting for one run without editing the file, use `--set`:
 
 ```bash
 eclipse run job.yaml --set n_iter=10 --set simulation.expos="[5 s, 60 s]"
@@ -62,7 +68,7 @@ eclipse run job.yaml --set n_iter=10 --set simulation.expos="[5 s, 60 s]"
 
 ## Several runs in one file
 
-A `runs:` list makes several runs, each the rest of the file with its own settings laid over it:
+A `runs:` list makes several runs from one file. Each run takes the rest of the file, with its own settings laid over it:
 
 ```yaml
 instrument: SWC
@@ -80,21 +86,23 @@ runs:
       lines: [Fe09_171.0730]
 ```
 
-Each run's files take its name, such as `run/result/job_fe12.h5`. `--only fe09` does one run.
+Each run's files take its name, such as `run/result/job_fe12.h5`. To do just one of the runs, give `--only fe09`.
 
 ## Reusing the synthesis { data-routes="mhd dem" }
 
-A run reuses its synthesis while the atmosphere file and the `synthesis:` section are unchanged, so changing an exposure time only observes again.
+A run reuses its synthesis as long as the atmosphere file and the `synthesis:` section are unchanged. So if you change an exposure time, ECLIPSE only observes again.
 
 ## A full-CCD frame { data-routes="spectra mhd dem" }
 
-A `frame:` section describes the [full-CCD frame](observe/full-ccd-frames.md) to make. With an `atmosphere`, the run synthesises the band under the slit for it. With a `synthesis_file`, the frame holds that file's spectra.
+A `frame:` section describes the [full-CCD frame](observe/full-ccd-frames.md) to make. With an `atmosphere`, the run synthesises the band under the slit for the frame. With a `synthesis_file`, the frame holds that file's spectra. For example:
 
 ```yaml
 frame:
   slit_position: 0 arcsec
   continuum: True
 ```
+
+The `frame:` section takes these keys:
 
 | Key | What it sets | Default |
 | --- | --- | --- |
@@ -111,13 +119,13 @@ frame:
 | `band_lines` | Where to keep the band's lines for later frames | `run/input/band_lines.h5` |
 | `band_file` | Where the band's synthesis goes, which runs can share | `run/input/<run file name>_band.h5` |
 
-The last five need an `atmosphere`. The instrument settings come from the run's other sections, with the same defaults as the observation, so the PSF is off unless `simulation.psf` turns it on.
+The last five need an `atmosphere`. The instrument settings come from the run's other sections, with the same defaults as the observation. So the PSF is off unless you turn it on with `simulation.psf`.
 
 ## Running it elsewhere
 
-[On a cluster](cluster.md) runs the steps on different nodes, or on many at once.
+[On a cluster](cluster.md) shows how to run the steps on different nodes, or on many nodes at once.
 
-From Python, `eclipse.run` runs a run file, with any settings changed:
+From Python, `eclipse.run` runs a run file. You can change any of its settings as you call it:
 
 ```python
 import eclipse
@@ -126,4 +134,4 @@ import eclipse
 print(output.synthesis, output.results)
 ```
 
-`eclipse.synthesise`, `eclipse.observe` and `eclipse.make_frame` do one step each. More of the package is used in [Other quick examples](gallery/index.md).
+`eclipse.synthesise`, `eclipse.observe` and `eclipse.make_frame` each do one step. [Other quick examples](gallery/index.md) use more of the package.
