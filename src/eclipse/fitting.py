@@ -1066,8 +1066,9 @@ def _guess_multi_params(wv: np.ndarray, prof: np.ndarray,
     #
     # So each trial shift is scored by the total profile height under the
     # shifted comb. The trials are on the wavelength grid, over the range
-    # that keeps the comb inside the window. With one component, the best
-    # shift puts the centre on the brightest pixel.
+    # that keeps the comb inside the window, less those that put a component
+    # outside its velocity limits. With one component, the best shift puts
+    # the centre on the brightest pixel.
     rest_wl = np.array([c.wavelength.to(u.cm).value
                         for c in fit_config.components])
     ref_wl = float(rest_wl[fit_config.primary_component])
@@ -1087,10 +1088,14 @@ def _guess_multi_params(wv: np.ndarray, prof: np.ndarray,
         # other component by the same factor, keeping the comb in the window.
         lo = float(wv.min()) * ref_wl / float(rest_wl.min()) - ref_wl
         hi = float(wv.max()) * ref_wl / float(rest_wl.max()) - ref_wl
-        lo, hi = max(lo, allowed[0]), min(hi, allowed[1])
         step = float(np.median(np.diff(wv))) if len(wv) > 1 else 0.0
+        trial = np.empty(0)
         if hi > lo and step > 0:
             trial = np.minimum(np.arange(lo, hi + 0.5 * step, step), hi)
+            # The limits only remove trials, so the grid, and with it the
+            # start, is the same as without limits when they do not bind.
+            trial = trial[(trial >= allowed[0]) & (trial <= allowed[1])]
+        if trial.size:
             score = np.zeros(trial.size)
             for r in rest_wl:
                 score += np.interp(r * (ref_wl + trial) / ref_wl, wv, prof_c,
@@ -1102,9 +1107,9 @@ def _guess_multi_params(wv: np.ndarray, prof: np.ndarray,
             # not there.
             shift = float(trial[int(np.argmax(score))])
         else:
-            # No shift keeps the comb inside the window and the limits, so use
-            # the brightest pixel and its nearest component as a Doppler
-            # factor.
+            # No trial shift keeps the comb inside the window and the limits,
+            # so use the brightest pixel and its nearest component as a
+            # Doppler factor.
             peak_wl = float(wv[np.nanargmax(prof_c)])
             nearest = float(rest_wl[np.argmin(np.abs(rest_wl - peak_wl))])
             shift = ref_wl * (peak_wl / nearest - 1.0)
