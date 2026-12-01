@@ -130,7 +130,7 @@ def test_a_rest_start_puts_each_component_at_its_rest_wavelength():
 
 
 @pytest.mark.parametrize("settings, message", [
-    ({"start": "middle"}, "fitting.start must be 'search' or 'rest'"),
+    ({"start": "middle"}, "fitting.start must be 'search', 'rest', 'model' or 'data'"),
     ({"components": [FitComponent(STRONG), FitComponent(
         FAINT, tie_center=0, velocity_limits=(-60 * u.km / u.s, 60 * u.km / u.s))]},
      "velocity_limits and tie_center"),

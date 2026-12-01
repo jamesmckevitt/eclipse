@@ -53,6 +53,14 @@ The true velocity, and that measured with the default start and with these setti
 
 ![The true Doppler velocity of Fe XII 195.12 over the active region, and the velocity measured with the default start and with these settings](../images/example-doppler.png)
 
+## Other starts
+
+Where a blend's fit starts decides which minimum it ends in, and no one start suits every blend. Two more values of `start` place the components by least squares.
+
+`start: model` keeps the default's starting lines, with the primary brightest and the others fainter, and starts them at the place, width and scale where they fit the spectrum best. It is for a strong primary with weaker neighbours, such as a line with a weak or absent neighbour 1 to 2 sigma away, or a noisy blend of three lines. Where the lines are of similar brightness, use `data`.
+
+`start: data` fits each line's amplitude and the background at every place and width, and starts from the best fit. It suits crowded windows of lines of similar brightness.
+
 ## The fit
 
 A fit that fails, runs past `max_iter` (default 1000), or puts the centre of any component outside the wavelength window, is left out of the statistics, and the run says how many failed. `backend` is `scipy` (default) or `mpfit`. `save_iterations: true` keeps every iteration, making the results about `n_iter` times larger.
