@@ -125,7 +125,7 @@ These settings describe the SWC filter. For EIS they are ignored, with a warning
 | `bessel_correction` | Use n - 1 in standard deviations | `False` |
 | `save_iterations` | Keep every iteration's fit | `False` |
 | `weighted` | Weight DN fits by each pixel's uncertainty, and fit photons by their Poisson likelihood | `True` |
-| `start` | `search`, `rest`, `model` or `data`; see [A faint blend](../observe/fitting.md#a-faint-blend) and [Other starts](../observe/fitting.md#other-starts) | `search` |
+| `start` | `search`, `rest`, `model` or `data`; see [A faint blend](../observe/fitting.md#a-faint-blend) and [Where a fit starts](../observe/fitting.md#where-a-fit-starts) | `search` |
 
 Each component also takes `velocity_limits` and `width_limits`. These are the lowest and highest velocity and Gaussian sigma that the fit may give it.
 

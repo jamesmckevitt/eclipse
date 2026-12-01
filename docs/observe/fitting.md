@@ -53,13 +53,14 @@ Here is the true velocity, and the velocity measured with the default start and 
 
 ![The true Doppler velocity of Fe XII 195.12 over the active region, and the velocity measured with the default start and with these settings](../images/example-doppler.png)
 
-## Other starts
+## Where a fit starts
 
-Where a blend's fit starts decides which minimum it ends in. No one start suits every blend, so `start` has two more values. Both place the components by least squares.
+A blend's fit begins from a guess for each line, and that guess decides which fit it ends with. `start` sets how the guess is made. The four starts differ in where they put the lines and how bright they make them:
 
-`start: model` keeps the default's starting lines, with the primary brightest and the others fainter. It starts them at the place, width and scale where they fit the spectrum best. Use it for a strong primary with weaker neighbours, such as a line with a weak or absent neighbour 1 to 2 sigma away, or a noisy blend of three lines. Where the lines are of similar brightness, use `data` instead.
-
-`start: data` fits each line's amplitude and the background at every place and width, and starts from the best fit. Use it for crowded windows of lines of similar brightness.
+- `search`, the default, keeps the lines at their rest spacing and slides them together along the spectrum to where the most light falls under them. The primary starts at the spectrum's peak height, and every other line at 15% of it.
+- `rest` puts each line at its rest wavelength, with the same heights as `search`. It suits a faint blend, as in the example above.
+- `model` starts with the same lines as `search`, with the primary bright and the others at 15% of it. It tries every place and width, scaling the lines together, and keeps the one where they best fit the whole spectrum. Use it when the primary is the strongest line, for example a line with a weak or absent neighbour 1 to 2 sigma away, or a noisy blend of three lines.
+- `data` tries the same places and widths, but fits each line's height to the spectrum, so a line can start as bright or as faint as the data show. Use it for crowded windows of lines of similar brightness.
 
 ## The fit
 
