@@ -1101,7 +1101,9 @@ def _line_profiles(data: dict, vel_grid: u.Quantity, logT_grid: np.ndarray) -> n
     Each is a Gaussian of the temperature's thermal width at the velocity's
     Doppler-shifted wavelength, averaged over each bin of the line's
     wavelengths `data["wl_grid"]`, so its light is kept whatever the bin
-    size. Shape (temperatures, velocities, wavelengths).
+    size. The whole profile is shifted by the same factor 1 + v/c, its width
+    included, as in the band path (`band_spectra`). Shape (temperatures,
+    velocities, wavelengths).
     """
     kb = const.k_B.cgs.value
     c_cm_s = const.c.cgs.value
@@ -1114,15 +1116,18 @@ def _line_profiles(data: dict, vel_grid: u.Quantity, logT_grid: np.ndarray) -> n
     # Thermal width per T-bin: sigma_T (nT,)
     sigma_T = wl0 * np.sqrt(kb * (10 ** logT_grid) / atom_weight_g) / c_cm_s
 
-    # Doppler-shifted center for each v-bin: (nv,)
-    lam_cent = wl0 * (1 + vel_grid.value / c_cm_s)
+    # Doppler factor of each v-bin, which shifts the centre and widens the
+    # line alike: (nv,)
+    doppler = 1 + vel_grid.value / c_cm_s
+    lam_cent = wl0 * doppler
 
     # Each sample is the mean over its bin, as in onto_wavelength_bins and
     # band_spectra, so the Gaussian is integrated over each bin.
     edges = _bin_edges(wl_grid)
     phi = np.empty((sigma_T.size, lam_cent.size, wl_grid.size))
     for t, sigma in enumerate(sigma_T):
-        phi[t] = points_onto_pixels(lam_cent, edges, sigma).toarray().T / np.diff(edges)
+        phi[t] = (points_onto_pixels(lam_cent, edges, sigma * doppler).toarray().T
+                  / np.diff(edges))
     return phi
 
 
