@@ -1,8 +1,8 @@
 # Instrument sources
 
-Each instrument setting's default and the document it comes from. [Run file settings](run-file-settings.md) describes the settings.
+This page gives the default of each instrument setting, and the document it comes from. The settings themselves are described in [Run file settings](run-file-settings.md).
 
-RSC numbers are SOLAR-C documents, SOLC-EUVST-MSSL numbers are the SW camera's, and TASI-SCE-SSS-0001 and EUVST-CNR-REQ-001 are the slit assembly's requirements. RSC-2022021C is the optical design summary of March 2025, for design version 20230909.
+RSC numbers are SOLAR-C documents, and SOLC-EUVST-MSSL numbers are documents of the SW camera. TASI-SCE-SSS-0001 and EUVST-CNR-REQ-001 are the requirements of the slit assembly. RSC-2022021C is the optical design summary of March 2025, for design version 20230909.
 
 ## EUVST telescope and optics
 
@@ -62,7 +62,7 @@ RSC numbers are SOLAR-C documents, SOLC-EUVST-MSSL numbers are the SW camera's, 
 
 ## EUVST-SW focal plane
 
-Used by [full-CCD frames](../observe/full-ccd-frames.md); a run uses them only at their defaults.
+These settings are used by [full-CCD frames](../observe/full-ccd-frames.md). A run uses them only at their defaults.
 
 <!-- SWC settings: sources and plain defaults are written by tools/update_instrument_sources.py; see CONTRIBUTING.md -->
 

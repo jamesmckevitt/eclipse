@@ -1,6 +1,6 @@
 # Run file settings
 
-Every setting of a run file, with its default. A value with units is a number and a unit, such as `0.4 arcsec`. A list of values sweeps a setting; see [The run file](../observe/simulate.md#the-run-file). [Instrument sources](instrument-sources.md) gives where each instrument default comes from.
+This page lists every setting of a run file, with its default. You give a value with units as a number and a unit, such as `0.4 arcsec`. A list of values sweeps a setting, as [The run file](../observe/simulate.md#the-run-file) shows. [Instrument sources](instrument-sources.md) gives where each instrument default comes from.
 
 ## Top level
 
@@ -75,7 +75,7 @@ Every setting of a run file, with its default. A value with units is a number an
 | `lit_band` | Wavelengths that reach the CCDs | `[170.0 Angstrom, 212.3 Angstrom]` | - |
 | `slit_image_tilt` | Rows a line moves between the slit's middle and 140 arcsec from it, as linear and quadratic terms | `[0, 0]` | - |
 
-A run takes each pixel's wavelength from `wvl_res`, and refuses focal plane settings other than the defaults. [Full-CCD frames](../observe/full-ccd-frames.md) use the focal plane, but not `slit_image_tilt`.
+A run takes each pixel's wavelength from `wvl_res`, and refuses focal plane settings other than the defaults. [Full-CCD frames](../observe/full-ccd-frames.md) use the focal plane settings, but not `slit_image_tilt`.
 
 ## telescope
 
@@ -97,11 +97,11 @@ A run takes each pixel's wavelength from `wvl_res`, and refuses focal plane sett
 | `calibration` | `ground`, `dz2013`, `warren2014` or `dz2025`; see [EIS effective area](../instrument-model.md#eis-effective-area) | - | `ground` |
 | `date` | Date of the observation, for in-flight calibrations | - | none |
 
-`psf_params`, `psf_slit_width`, `fiducial_centres` and `fiducial_lengths` each take one value, not a sweep. A table has two columns, wavelength in nm and throughput from 0 to 1, and lines starting with `#` are skipped.
+`psf_params`, `psf_slit_width`, `fiducial_centres` and `fiducial_lengths` each take one value, and cannot be swept. A table has two columns, the wavelength in nm and the throughput from 0 to 1. Lines starting with `#` are skipped.
 
 ## filter
 
-SWC's filter; ignored, with a warning, for EIS.
+These settings describe the SWC filter. For EIS they are ignored, with a warning.
 
 | Key | What it sets | Default |
 | --- | --- | --- |
@@ -127,17 +127,17 @@ SWC's filter; ignored, with a warning, for EIS.
 | `weighted` | Weight DN fits by each pixel's uncertainty, and fit photons by their Poisson likelihood | `True` |
 | `start` | `search`, `rest`, `model` or `data`; see [A faint blend](../observe/fitting.md#a-faint-blend) and [Other starts](../observe/fitting.md#other-starts) | `search` |
 
-Each component also takes `velocity_limits` and `width_limits`, the lowest and highest velocity and Gaussian sigma the fit may give it.
+Each component also takes `velocity_limits` and `width_limits`. These are the lowest and highest velocity and Gaussian sigma that the fit may give it.
 
 ## Pinholes
 
-`pinhole_sizes` and `pinhole_positions` have one entry per pinhole, as does `pinhole_wavelengths` if given. `simulation.enable_pinholes` switches them on. They model defects in SWC's filter, for filter engineering.
+Pinholes are defects in the SWC filter, and are modelled for filter engineering. `pinhole_sizes` and `pinhole_positions` have one entry per pinhole, and so does `pinhole_wavelengths` if you give it. `simulation.enable_pinholes` switches them on.
 
-A pinhole given by its wavelength sits where light of that wavelength lands on the SW focal plane, so it affects each line differently. `pinhole_positions_spectral` instead puts a pinhole at the same place in every line's window. It is deprecated, and cannot be given with `pinhole_wavelengths`.
+A pinhole given by its wavelength sits where light of that wavelength lands on the SW focal plane. So it affects each line differently. `pinhole_positions_spectral` instead puts a pinhole at the same place in every line's window. It is deprecated, and cannot be given with `pinhole_wavelengths`.
 
 ## atmosphere and synthesis { data-routes="mhd dem" }
 
-`atmosphere` names the [atmosphere file](../files/atmosphere.md) to synthesise. The `synthesis:` section takes the [options of `synthesise-spectra`](../emission/mhd.md#command-line-options), with underscores in place of dashes. Two values go in a list, and an on-or-off option takes `True` or `False`.
+`atmosphere` names the [atmosphere file](../files/atmosphere.md) to synthesise. The `synthesis:` section takes the [options of `synthesise-spectra`](../emission/mhd.md#command-line-options), with underscores in place of dashes. An option with two values takes them as a list, and an on-or-off option takes `True` or `False`.
 
 ## raster { data-routes="mhd spectra" }
 

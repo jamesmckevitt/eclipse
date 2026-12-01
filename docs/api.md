@@ -1,6 +1,6 @@
 # API reference
 
-Everything on this page is imported from `eclipse`, such as `from eclipse import monte_carlo`, except the synthesis functions, which are in `eclipse.synthesis` and `eclipse.continuum`. Some of them are used in [Other quick examples](gallery/index.md).
+This page lists the functions and classes of the `eclipse` package. You can import everything here from `eclipse`, such as `from eclipse import monte_carlo`. The exceptions are the synthesis functions, which are in `eclipse.synthesis` and `eclipse.continuum`. [Other quick examples](gallery/index.md) shows some of them in use.
 
 ## The instrument
 
@@ -112,7 +112,7 @@ These are the steps `simulate_once` takes, in order.
 
 ## Emission measure files
 
-A DEM or VDEM over an image, which `synthesise-spectra --emission-measure` synthesises. [From a DEM or VDEM](emission/dem.md) shows how to write and use one.
+An emission measure file holds a DEM or VDEM over an image, which `synthesise-spectra --emission-measure` synthesises. [From a DEM or VDEM](emission/dem.md) shows how to write and use one.
 
 ::: eclipse.EmissionMeasure
 
@@ -158,7 +158,7 @@ A DEM or VDEM over an image, which `synthesise-spectra --emission-measure` synth
 
 ## Every line in a band
 
-Every line in a band, for a full-CCD frame of the whole band. Their contribution functions are kept in a file, and give their spectrum from an emission measure.
+These handle every line in a band, for a full-CCD frame of the whole band. The lines' contribution functions are kept in a file. From an emission measure, they give the spectrum of the band.
 
 ::: eclipse.band_contribution_functions
 
@@ -174,7 +174,7 @@ Every line in a band, for a full-CCD frame of the whole band. Their contribution
 
 ## Full-CCD frames
 
-A frame of both SW CCDs at one slit position, holding the spectra of a synthesis file. `FocalPlane_SWC` gives the wavelength each row records, and `ReadoutSequence` how a frame is read out. `full_ccd_frame` takes the focal plane from the detector by default, and always takes the read-out from the detector. [Full-CCD frames](observe/full-ccd-frames.md) shows how to make a frame.
+A full-CCD frame covers both SW CCDs at one slit position, and holds the spectra of a synthesis file. `FocalPlane_SWC` gives the wavelength each row records, and `ReadoutSequence` describes how a frame is read out. By default `full_ccd_frame` takes the focal plane from the detector. It always takes the read-out from the detector. [Full-CCD frames](observe/full-ccd-frames.md) shows how to make a frame.
 
 ::: eclipse.full_ccd_frame
 
@@ -202,7 +202,7 @@ A frame of both SW CCDs at one slit position, holding the spectra of a synthesis
 
 ## Deprecated
 
-These warn when called and will be removed in a future release. Each can still be imported from where it was before.
+These warn you when called, and will be removed in a future release. Each can still be imported from the same place as before.
 
 ::: eclipse.frame.apply_spectral_psf
 
