@@ -1,4 +1,4 @@
-"""A single-Gaussian fit is not thrown by the last bits of a spectrum or its wavelengths.
+"""Gaussian fits are not thrown by the last bits of a spectrum or its wavelengths.
 
 The spectra are from the Cheung et al. (2019) flare at snapshot 300000, on
 SW's pixels with the 0.2 and 0.4 arcsec slits. Fitted in cgs units, a factor
@@ -11,7 +11,8 @@ import pytest
 from astropy.wcs import WCS
 from ndcube import NDCube
 
-from eclipse.fitting import FitConfig, fit_cube_gauss
+from eclipse.fitting import (FitComponent, FitConfig, _build_scipy_multi, _line_profile,
+                             _line_profile_jacobian, fit_cube_gauss)
 from eclipse.utils import gaussian, pixel_mean_gaussians
 
 C_KM_S = 299792.458
@@ -99,6 +100,93 @@ def test_a_change_in_the_last_bits_of_a_spectrum_does_not_move_its_fitted_veloci
         centres.append(data[0, 0, 1])
     moved = C_KM_S * abs(centres[1] - centres[0]) / REST.to_value(u.cm)
     assert moved < 1e-3
+
+
+# 0.2 arcsec slit, pixel (172, 104): a faint pixel with two peaks and no
+# background.
+TWO_PEAKS = [
+    3.5240412553738085e-133, 5.502352898629078e-125, 1.7920164997490668e-117,
+    2.7495150475142544e-111, 7.821591391455607e-104, 9.342943137459042e-98,
+    2.899795986250206e-91, 1.4508867035151007e-84, 1.6498147640168586e-79,
+    4.137467372739445e-73, 3.428390753824021e-67, 1.6895240588907881e-62, 8.01643430904731e-57,
+    9.743558083837522e-52, 2.389080960437267e-47, 2.1253521618657855e-42,
+    2.7067429429993584e-38, 4.730001688472618e-34, 7.82413387924685e-30,
+    1.6746262325256696e-26, 1.3389216153736704e-22, 4.115424841998828e-19,
+    3.4849691069227273e-16, 5.585582730900622e-13, 3.283301633362455e-10,
+    1.0847367759233913e-07, 3.5891683693670606e-05, 0.004475459133655001, 0.5251201404470377,
+    37.95214466091547, 1296.2909509518327, 41901.73578871536, 724653.4778835078,
+    7774584.330015497, 60348456.57722908, 280493259.168303, 893163246.4315746,
+    1903551940.609458, 2784654208.211096, 2987439765.4726534, 2489311788.1182046,
+    1793723365.544159, 1255226834.1286108, 1049168322.1253409, 1062810246.1545924,
+    1179228736.2898161, 1340990239.1421428, 1631526412.5793128, 2139568300.4185774,
+    2721745197.043469, 2964359814.423864, 2447854751.9031477, 1462912862.717746,
+    574967455.2539195, 161496515.19139853, 29168197.153725013, 3306751.9254502174,
+    282338.82041753764, 13563.522440180242, 474.3624978254738, 11.503168678061986,
+    0.1417351560848015, 0.001790465864371321, 1.1718092905457904e-05, 3.739615888997578e-08,
+    1.9239655549260357e-10, 3.226886316055133e-13, 3.8519118814609063e-16,
+    5.592329204825781e-19, 2.246995395100998e-22, 1.382315333872998e-25,
+    3.8825464095688717e-29, 3.5968285368426405e-33, 1.0779340204226946e-36,
+    6.004774802569748e-41, 1.2708050566899307e-45, 1.7546051304490277e-49,
+]
+
+
+@pytest.mark.parametrize("backend", ["scipy", "mpfit"])
+def test_a_spectrum_with_no_background_is_fitted_the_same_after_a_change_in_its_last_bits(
+        backend):
+    """
+    The background of a noise-free spectrum is near zero, and a derivative found by stepping
+    it by a fraction of its value is lost in the rounding. A fit using that derivative stops
+    short of the best fit, and for this spectrum a factor of 1 + 1e-14 then moves the
+    velocity by 134 km/s.
+    """
+    cube = _cube(*SPECTRA[0][:3], TWO_PEAKS)
+    centres = []
+    for factor in (1.0, 1.0 + 1e-14, 1.0 - 1e-14):
+        data, _, failed = fit_cube_gauss(cube * factor if factor != 1.0 else cube, n_jobs=1,
+                                         fit_config=FitConfig(backend=backend),
+                                         return_failed=True, pixel_mean=True)
+        assert not failed.any()
+        centres.append(data[0, 0, 1])
+    moved = C_KM_S * np.ptp(centres) / REST.to_value(u.cm)
+    assert moved < 1e-3
+
+
+def _central_differences(model, x, params, step=1e-6):
+    """Derivatives of `model(x, *params)` by each parameter, from central differences."""
+    columns = []
+    for index in range(len(params)):
+        up, down = list(params), list(params)
+        up[index] += step
+        down[index] -= step
+        columns.append((model(x, *up) - model(x, *down)) / (2 * step))
+    return np.stack(columns, axis=1)
+
+
+@pytest.mark.parametrize("pixel", [None, 1.0], ids=["centres", "pixel mean"])
+def test_the_derivatives_of_a_line_profile_match_its_differences(pixel):
+    x = np.arange(1.0, 31.0)
+    params = [0.8, 14.3, 1.7, 0.05]
+    expected = _central_differences(lambda x, *p: _line_profile(x, *p, pixel=pixel), x, params)
+    assert np.allclose(_line_profile_jacobian(x, *params, pixel=pixel), expected,
+                       rtol=1e-6, atol=1e-9)
+
+
+def test_the_derivatives_of_a_blend_follow_its_ties_and_ratios():
+    """The second line is tied to the first and held fainter than it, and the third is
+    held fainter than the second, so its amplitude is a ratio of a ratio."""
+    fit_config = FitConfig(components=[
+        FitComponent(195.119 * u.AA, amplitude_greater_than=1),
+        FitComponent(195.179 * u.AA, tie_center=0, tie_width=0, amplitude_greater_than=2),
+        FitComponent(195.25 * u.AA),
+    ])
+    model, *_, jacobian = _build_scipy_multi(fit_config, pixel_angstrom=0.0169)
+    x = 195.0 + 0.0169 * np.arange(30)
+    # Amplitude, centre and width of the first line, the second's ratio, the
+    # third's ratio, centre and width, and the background.
+    params = [1000.0, 195.13, 0.03, 0.6, 0.4, 195.26, 0.025, 5.0]
+    expected = _central_differences(model, x, params)
+    assert np.allclose(jacobian(x, *params), expected, rtol=1e-5,
+                       atol=1e-7 * np.abs(expected).max())
 
 
 # Ca XIV 193.874 in a uniform-intensity run: 31 pixels centred on the line,

@@ -13,7 +13,7 @@ from ndcube import NDCube
 from scipy.optimize import brentq, curve_fit, least_squares, lsq_linear, OptimizeWarning
 from joblib import Parallel, delayed, effective_n_jobs
 from tqdm import tqdm
-from .utils import (_fwhm_to_sigma, gaussian, multi_gaussian, pixel_mean_gaussians, tqdm_joblib,
+from .utils import (_fwhm_to_sigma, multi_gaussian, pixel_mean_gaussians, tqdm_joblib,
                     wl_to_vel)
 from .extern.mpfit import mpfit
 
@@ -28,6 +28,43 @@ def _line_profile(x, *params, n_components=1, pixel=None):
     if pixel is None:
         return multi_gaussian(x, *params, n_components=n_components)
     return pixel_mean_gaussians(x, *params, n_components=n_components, pixel=pixel)
+
+
+def _line_profile_jacobian(x, peak, centre, sigma, back, pixel=None):
+    """
+    Derivatives of one Gaussian of :func:`_line_profile` by its peak, centre, width and background.
+
+    Returns an array shaped (pixels, 4). The optimisers otherwise step each
+    parameter by a fraction of its value to estimate these. A background
+    near zero, as in a noise-free spectrum, then gets a step lost in the
+    rounding of the profile, and the fit can stop short of its minimum at a
+    place set by the last bits of the data.
+    """
+    x = np.asarray(x, dtype=float)
+    columns = np.zeros((x.size, 4))
+    columns[:, 3] = 1.0
+    if sigma == 0:
+        # The model leaves out a Gaussian of zero width.
+        return columns
+    if pixel is None:
+        z = (x - centre) / sigma
+        shape = np.exp(-0.5 * z * z)
+        columns[:, 0] = shape
+        columns[:, 1] = peak * shape * z / sigma
+        columns[:, 2] = peak * shape * z * z / sigma
+        return columns
+    from scipy.special import erf
+
+    width = np.sqrt(2.0) * sigma
+    upper = (x + pixel / 2 - centre) / width
+    lower = (x - pixel / 2 - centre) / width
+    exp_upper, exp_lower = np.exp(-upper * upper), np.exp(-lower * lower)
+    shape = sigma * np.sqrt(np.pi / 2) / pixel * (erf(upper) - erf(lower))
+    columns[:, 0] = shape
+    columns[:, 1] = peak / pixel * (exp_lower - exp_upper)
+    columns[:, 2] = peak * (shape / sigma - np.sqrt(2.0) / pixel
+                            * (upper * exp_upper - lower * exp_lower))
+    return columns
 
 
 def _poisson_residuals(counts: np.ndarray, model: np.ndarray) -> np.ndarray:
@@ -544,11 +581,17 @@ def _fit_one_mpfit(wv: np.ndarray, prof: np.ndarray,
     x = (np.asarray(wv, dtype=float) - offset) / step
     y = np.asarray(prof, dtype=float) / scale
     p0 = np.asarray(_guess_params(x, y), dtype=float)
+    # mpfit steps each parameter by a fraction of its value to find the
+    # derivatives. For a background near zero, as in a noise-free spectrum,
+    # that step is lost in the rounding of the profile. The model is linear
+    # in the peak and the background, so a step of the signal's scale gives
+    # their derivatives. Poisson residuals are not linear in them, so a
+    # Poisson fit keeps mpfit's steps.
     parinfo = [
-        {"value": p0[0]},
+        {"value": p0[0], "step": 1.0},
         {"value": p0[1]},
         {"value": p0[2], "limited": [1, 0], "limits": [1e-30, 0.0]},
-        {"value": p0[3]},
+        {"value": p0[3], "step": 1.0},
     ]
     if poisson:
         for index in (0, 3):
@@ -611,9 +654,9 @@ def _fit_one(wv: np.ndarray, prof: np.ndarray,
 
     With `pixel`, the Gaussian is averaged over pixels that wide
     (:func:`_line_profile`). Each pixel is weighted by one over the square
-    of `sigma`, its uncertainty. `max_iter` is an iteration count. curve_fit
-    uses lm, as there are no bounds, and lm counts len(p0) + 1 evaluations
-    per iteration, one per parameter for the finite-difference Jacobian.
+    of `sigma`, its uncertainty. curve_fit uses lm, as there are no bounds,
+    with the model's derivatives (:func:`_line_profile_jacobian`). lm then
+    counts one evaluation per iteration, so `max_iter` is its cap.
 
     With `poisson`, the spectrum is counts, fitted by their Poisson
     likelihood (:func:`_poisson_residuals`). The peak and background are
@@ -635,15 +678,20 @@ def _fit_one(wv: np.ndarray, prof: np.ndarray,
     if poisson:
         return _fit_one_poisson(x, y, p0, max_iter, None if pixel is None else pixel / step,
                                 offset, step)
-    model = gaussian if pixel is None else (
-        lambda x, *params: pixel_mean_gaussians(x, *params, n_components=1,
-                                                pixel=pixel / step))
+    width = None if pixel is None else pixel / step
+
+    def model(x, *params):
+        return _line_profile(x, *params, pixel=width)
+
+    def jacobian(x, *params):
+        return _line_profile_jacobian(x, *params, pixel=width)
+
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", OptimizeWarning)
         try:
-            popt, _ = curve_fit(model, x, y, p0=p0,
+            popt, _ = curve_fit(model, x, y, p0=p0, jac=jacobian,
                                 sigma=None if sigma is None else np.asarray(sigma) / scale,
-                                maxfev=max_iter * (len(p0) + 1))
+                                maxfev=max_iter)
             params = _single_fit_back(popt, offset, step, scale)
             return params, bool(np.all(np.isfinite(params)))
         except Exception:
@@ -682,6 +730,9 @@ def _build_scipy_multi(fit_config: FitConfig, pixel_angstrom: float | None = Non
         Bounds for `curve_fit(..., bounds=...)`.
     has_bounds : bool
         Whether any bound is set.
+    jac_func : callable
+        `jac_func(x_angstrom, *free_params_angstrom)`, the derivatives of
+        `model_func` by the free parameters, shaped (pixels, n_free).
     """
     nc = fit_config.n_components
     n_full = fit_config.n_full_params  # 3*nc + 1
@@ -780,7 +831,28 @@ def _build_scipy_multi(fit_config: FitConfig, pixel_angstrom: float | None = Non
         full = free_to_full_A(free_params)
         return _line_profile(x, *full, n_components=nc, pixel=pixel_angstrom)
 
-    return model_func, free_to_full_A, n_free, free_indices, ratio_spec, bounds, has_bounds
+    def jac_func(x, *free_params):
+        full = free_to_full_A(free_params)
+        by_full = np.empty((np.size(x), n_full))
+        for i in range(nc):
+            by_full[:, 3 * i:3 * i + 3] = _line_profile_jacobian(
+                x, *full[3 * i:3 * i + 3], 0.0, pixel=pixel_angstrom)[:, :3]
+        by_full[:, -1] = 1.0
+        # Derivatives of the full parameters by the free ones, following
+        # free_to_full_A.
+        full_by_free = np.zeros((n_full, n_free))
+        for pos, fi in enumerate(free_indices):
+            full_by_free[fi, pos] = 1.0
+        for fp, parent_idx in ratio_order:
+            child_idx = free_indices[fp]
+            full_by_free[child_idx] = full_by_free[parent_idx] * free_params[fp]
+            full_by_free[child_idx, fp] = full[parent_idx]
+        for fi, (src_fi, factor) in tie_spec.items():
+            full_by_free[fi] = full_by_free[src_fi] * factor
+        return by_full @ full_by_free
+
+    return (model_func, free_to_full_A, n_free, free_indices, ratio_spec, bounds, has_bounds,
+            jac_func)
 
 
 def _n_free_params(fit_config: FitConfig | None) -> int:
@@ -795,7 +867,7 @@ def _fit_one_scipy_multi(wv_cm: np.ndarray, prof: np.ndarray,
                          model_func, free_to_full_A,
                          free_indices: list[int],
                          ratio_spec: dict, bounds,
-                         has_bounds: bool,
+                         has_bounds: bool, jac_func,
                          sigma: np.ndarray | None = None,
                          poisson: bool = False,
                          pixel: float | None = None) -> tuple[np.ndarray, bool]:
@@ -803,10 +875,12 @@ def _fit_one_scipy_multi(wv_cm: np.ndarray, prof: np.ndarray,
 
     `wv_cm` is the wavelength axis in cm. The fit works in Angstrom and the
     result is converted back to cm. Each pixel is weighted by one over the
-    square of `sigma`, its uncertainty. With `poisson`, the spectrum is
-    counts, fitted by their Poisson likelihood (:func:`_poisson_residuals`)
-    with least_squares' trf method. With `pixel`, the width in cm of the
-    pixels the model is averaged over, the start's profiles are too.
+    square of `sigma`, its uncertainty, and the fit uses the model's
+    derivatives, `jac_func`. With `poisson`, the spectrum is counts, fitted
+    by their Poisson likelihood (:func:`_poisson_residuals`) with
+    least_squares' trf method and derivatives from finite differences. With
+    `pixel`, the width in cm of the pixels the model is averaged over, the
+    start's profiles are too.
 
     Returns the parameters and whether the fit succeeded. A failed fit
     returns the initial guess.
@@ -835,10 +909,9 @@ def _fit_one_scipy_multi(wv_cm: np.ndarray, prof: np.ndarray,
     # centres over a km/s from convergence, as a relative step of 1e-4 at 195
     # Angstrom is 30 km/s.
     #
-    # fit_config.max_iter counts iterations. lm counts every residual call,
-    # including n_free for each forward-difference Jacobian, so its cap is
-    # max_iter * (n_free + 1). trf counts only its own residual calls, so
-    # its cap is max_iter.
+    # fit_config.max_iter counts iterations. With the model's derivatives
+    # given, lm and trf each make one residual call per iteration, so the
+    # cap is max_iter for both.
     n_free = len(free_indices)
     max_iter = fit_config.max_iter
     if has_bounds:
@@ -852,7 +925,7 @@ def _fit_one_scipy_multi(wv_cm: np.ndarray, prof: np.ndarray,
         }
     else:
         fit_kwargs: dict = {
-            "method": "lm", "maxfev": max_iter * (n_free + 1),
+            "method": "lm", "maxfev": max_iter,
         }
 
     if poisson:
@@ -878,7 +951,7 @@ def _fit_one_scipy_multi(wv_cm: np.ndarray, prof: np.ndarray,
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", OptimizeWarning)
             try:
-                popt_free_A, _ = curve_fit(model_func, wv_A, prof, p0=p0_free_A,
+                popt_free_A, _ = curve_fit(model_func, wv_A, prof, p0=p0_free_A, jac=jac_func,
                                            sigma=sigma, bounds=bounds, **fit_kwargs)
                 succeeded = bool(np.all(np.isfinite(popt_free_A)))
             except Exception:
@@ -1345,6 +1418,13 @@ def _fit_one_multi(wv: np.ndarray, prof: np.ndarray,
         for index in held:
             p0[index] = max(p0[index], 0.0)
             parinfo[index].update({"value": p0[index], "limited": [1, 0], "limits": [0.0, 0.0]})
+    else:
+        # The model is linear in the amplitudes, their ratios and the
+        # background, so they are stepped by the signal's scale to find the
+        # derivatives, as in _fit_one_mpfit.
+        nc = fit_config.n_components
+        for index in [3 * i for i in range(nc)] + [3 * nc]:
+            parinfo[index]["step"] = 1.0
 
     functkw = {"x": (np.asarray(wv, dtype=float) - offset) / step,
                "y": np.asarray(prof, dtype=float) / scale,
@@ -1595,14 +1675,13 @@ def fit_cube_gauss(signal_cube: NDCube, n_jobs: int = -1,
         description = "Fit chunks (multi)"
         if fit_config.backend != "mpfit":
             # scipy, the default: lm without bounds, trf with them.
-            (model_func, free_to_full, n_free,
-             free_indices, ratio_spec, bounds, has_bounds) = _build_scipy_multi(
-                fit_config, None if pixel is None else pixel * 1e8)
+            (model_func, free_to_full, n_free, free_indices, ratio_spec, bounds, has_bounds,
+             jac_func) = _build_scipy_multi(fit_config, None if pixel is None else pixel * 1e8)
 
             def _fit(wave, prof, sigma):
                 return _fit_one_scipy_multi(wave, prof, fit_config, model_func, free_to_full,
                                             free_indices, ratio_spec, bounds, has_bounds,
-                                            sigma, poisson, pixel)
+                                            jac_func, sigma, poisson, pixel)
 
         else:
             # mpfit, slower. Amplitudes held below another's are fitted as
