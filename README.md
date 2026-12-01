@@ -13,6 +13,7 @@ The instrument model will be updated as EUVST is built, tested and commissioned.
 [![PyPI](https://img.shields.io/pypi/v/eclipse.svg)](https://pypi.org/project/eclipse/)
 [![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.17543844-blue.svg)](https://doi.org/10.5281/zenodo.17543844)
 [![ascl:2611.008](https://img.shields.io/badge/ascl-2611.008-blue.svg?colorB=262255)](https://ascl.net/2611.008)
+[![Powered by SunPy](https://img.shields.io/badge/powered%20by-SunPy-orange.svg?style=flat)](https://sunpy.org)
 
 The documentation, with installation and a first run, guides to synthesising spectra, simulating the instrument and analysing the results, and a worked example, is at **[solarc-eclipse.readthedocs.io](https://solarc-eclipse.readthedocs.io)**.
 
