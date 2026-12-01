@@ -2689,8 +2689,11 @@ def main(args=None) -> None:
         dem_map, electron_density = (cube[:, columns] for cube in (dem_map, electron_density))
         if em_tv is not None:
             em_tv = em_tv[:, columns]
+        # Each line's G is (rows, columns, temperatures), as the DEM is.
         for info in goft.values():
             info["si"] = info["si"][:, columns]
+            if "g" in info:
+                info["g"] = info["g"][:, columns]
 
     band_name = None
     if band is not None:

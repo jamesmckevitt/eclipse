@@ -178,6 +178,36 @@ def test_a_synthesis_file_run_reads_back_what_it_saved(tmp_path, monkeypatch):
     summary_table(results)
 
 
+def test_a_sweep_of_the_pixels_width_keeps_each_widths_noise_free_cube(tmp_path, monkeypatch):
+    """Each spectral pixel width gives its own noise-free cube, saved with its combinations."""
+    _synthesis_file(tmp_path / "synthesis.h5")
+    widths = ["16.9 mAA / pix", "22.3 mAA / pix"]
+    payload, path = _run(tmp_path, monkeypatch, "widths", n_iter=1,
+                         synthesis_file=str(tmp_path / "synthesis.h5"),
+                         detector={"wvl_res": widths},
+                         simulation={"slit_width": "0.2 arcsec", "expos": ["5 s", "10 s"],
+                                     "noise": False})
+    loaded = load_results(path)
+    _same(loaded, payload)
+    cubes = loaded["cube_reb_dict"]
+    in_metres = [(u.Quantity(width) * u.pix).to_value(u.m) for width in widths]
+    # The exposure time does not change the cube, so it is not in the key.
+    assert sorted(cubes) == [(0.2, 1, pytest.approx(width, rel=1e-9, abs=0))
+                             for width in in_metres]
+    belongs = loaded["cube_reb_combinations"]
+    assert belongs.keys() == cubes.keys()
+    combinations = loaded["results"]["all_combinations"]
+    listed = [key for keys in belongs.values() for key in keys]
+    assert len(listed) == len(set(listed)) and set(listed) == set(combinations)
+    for key, cube in cubes.items():
+        step = abs(cube.wcs.wcs.cdelt[0]) * u.Unit(cube.wcs.wcs.cunit[0])
+        assert step.to_value(u.m) == pytest.approx(key[-1], rel=1e-9, abs=0)
+        assert len(belongs[key]) == 2
+        for combination in belongs[key]:
+            det = combinations[combination]["config_objects"]["detector"]
+            assert (det.wvl_res * u.pix).to_value(u.m) == pytest.approx(key[-1], rel=1e-12, abs=0)
+
+
 def test_a_synthesis_series_run_reads_back_what_it_saved(tmp_path, monkeypatch):
     for index, time in enumerate((0.0, 10.0)):
         _synthesis_file(tmp_path / "series" / f"snap_{index}.h5", time * u.s, 1.0 + index)
