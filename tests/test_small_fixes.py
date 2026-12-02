@@ -59,7 +59,7 @@ def test_with_no_configuration_the_hint_is_the_documentation(monkeypatch, capsys
     monkeypatch.setattr(sys, "argv", ["eclipse"])
     cli.main()
     out = capsys.readouterr().out
-    assert "solarc-eclipse.readthedocs.io" in out and "run/input" not in out
+    assert "eclipse.readthedocs.io" in out and "run/input" not in out
 
 
 def test_debug_opens_in_the_frame_of_the_function_that_failed(monkeypatch):
