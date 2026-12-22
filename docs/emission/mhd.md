@@ -146,59 +146,6 @@ For a first test, we recommend that you downsample or crop the box. `--precision
 
 The [worked example](../worked-example.ipynb) takes you through writing an atmosphere file from a MURaM active region and synthesising it.
 
-### A DEM and VDEM
-
-On the way to the spectra, ECLIPSE works out the differential emission measure (DEM) of each pixel, which says how much plasma there is at each temperature. It is kept in the [synthesis file](../files/synthesis.md). With `--keep-vdem`, the file also keeps the velocity DEM (VDEM), which splits the plasma by line-of-sight velocity too.
-
-The VDEM of a whole box can be very large, so here we take only the core of the active region above:
-
-```bash
-synthesise-spectra --atmosphere muram_ar_1160000.h5 --lines Fe12_195.1190 \
-  --crop-x "-10 Mm" "10 Mm" --crop-y "-10 Mm" "10 Mm" \
-  --mass-per-electron 1.19 --precision float32 --keep-vdem \
-  --output-name muram_ar_vdem.h5
-```
-
-The DEM and VDEM do not depend on the line you choose. To read them, use `read_synthesis_products`:
-
-```python
-import astropy.units as u
-import matplotlib.pyplot as plt
-import numpy as np
-from matplotlib.colors import LogNorm
-from eclipse import read_synthesis_products
-
-data = read_synthesis_products("run/input/muram_ar_vdem.h5",
-                               keys=["dem_map", "em_tv", "logT_grid", "vel_grid"])
-logT = data["logT_grid"]
-velocity = data["vel_grid"].to_value(u.km / u.s)
-dem = data["dem_map"]    # [y, x, log T], in cm^-5 per unit log10(T)
-vdem = data["em_tv"]     # [y, x, log T, velocity], in cm^-5 in each bin
-```
-
-The DEM is per unit log10(T), so we divide it by T ln(10) to have it per kelvin. Then we plot the mean of each over the pixels:
-
-```python
-dem_per_K = dem.mean(axis=(0, 1)) / (10**logT * np.log(10))
-mean_vdem = vdem.mean(axis=(0, 1))
-
-fig, axes = plt.subplots(1, 2, figsize=(8, 3.5), layout="constrained")
-axes[0].step(logT, dem_per_K, where="mid")
-axes[0].set_yscale("log")
-axes[0].set_xlabel("log10(T / K)")
-axes[0].set_ylabel("DEM [cm^-5 K^-1]")
-image = axes[1].pcolormesh(logT, velocity, mean_vdem.T,
-                           norm=LogNorm(mean_vdem.max() / 1e6, mean_vdem.max()))
-axes[1].set_xlabel("log10(T / K)")
-axes[1].set_ylabel("Velocity [km/s]")
-fig.colorbar(image, ax=axes[1], label="Emission measure [cm^-5]")
-plt.show()
-```
-
-![The mean DEM of the active region's core, and its mean emission measure by temperature and velocity](../images/example-dem.png)
-
-A positive velocity is away from the observer, so it is a redshift. For one pixel, use `dem[row, column]` and `vdem[row, column]` in place of the means. The temperatures run from log10(T) = 4 to 9, and plasma outside them is left out. The VDEM also leaves out plasma faster than `--vel-lim`.
-
 ### A Bifrost quiet Sun
 
 Here we synthesise the enhanced-network run `en024048_hion` of [Carlsson et al. (2016)](https://doi.org/10.1051/0004-6361/201527226). It is on [Hinode SDC Europe](https://sdc.uio.no/search/simulations) as one FITS file per variable, in SI units. Names starting with `lg` hold log10 values, and the cell heights are in the first extension. First, download snapshot 385:

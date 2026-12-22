@@ -172,4 +172,4 @@ If you set `save_iterations: true` in the [fitting section](../observe/fitting.m
 
 ## The synthesis behind the results { data-routes="mhd dem" }
 
-The DEM is in the [synthesis file](../files/synthesis.md). So is the emission measure by temperature and velocity, if you used `--keep-vdem`. You can read them with `read_synthesis_products`, as [this example](../emission/mhd.md#a-dem-and-vdem) shows. For a [raster](../observe/rasters.md), `results["raster"]` holds the observing plan and the cube that was observed.
+The DEM is in the [synthesis file](../files/synthesis.md). So is the emission measure by temperature and velocity, if you used `--keep-vdem`. You can read them with `read_synthesis_products`. For a [raster](../observe/rasters.md), `results["raster"]` holds the observing plan and the cube that was observed.

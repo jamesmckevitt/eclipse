@@ -15,15 +15,7 @@ The figures in `docs/images` whose names start with `example-` come from the MUR
     python $REPO/tools/docs_examples/frame.py
     ```
 
-3. Synthesise the core with its VDEM:
-
-    ```bash
-    synthesise-spectra --atmosphere muram_ar_1160000.h5 --lines Fe12_195.1190 \
-      --crop-x "-10 Mm" "10 Mm" --crop-y "-10 Mm" "10 Mm" \
-      --mass-per-electron 1.19 --precision float32 --keep-vdem --output-name muram_ar_vdem.h5
-    ```
-
-4. Make the figures:
+3. Make the figures:
 
     ```bash
     python $REPO/tools/docs_examples/make_figures.py $REPO/docs/images
