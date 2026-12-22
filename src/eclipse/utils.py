@@ -19,7 +19,6 @@ import astropy.units as u
 import astropy.constants as const
 import joblib
 from scipy import sparse
-from tqdm import tqdm
 
 
 # Set from the command line or configuration
@@ -459,6 +458,20 @@ def onto_wavelength_bins(spectra: np.ndarray, wavelength: np.ndarray,
     return np.asarray((weights.T @ flat.T).T).reshape(spectra.shape[:-1] + reference.shape)
 
 
+def _summed_onto(wavelength: u.Quantity, spectra, shape: tuple) -> np.ndarray:
+    """
+    Sum of `spectra`, each averaged onto the wavelength bins of `wavelength`.
+
+    `spectra` gives `(values, wavelengths)` pairs, with wavelength on the
+    last axis of `values` and the other axes `shape`. Each is taken as zero
+    outside its own wavelengths (:func:`onto_wavelength_bins`).
+    """
+    total = np.zeros(tuple(shape) + (wavelength.size,))
+    for values, own in spectra:
+        total += onto_wavelength_bins(values, own.to_value(wavelength.unit), wavelength.value)
+    return total
+
+
 def angle_to_distance(angle: u.Quantity) -> u.Quantity:
     """
     Length on the Sun subtended by an angle seen from 1 AU.
@@ -598,12 +611,17 @@ def distance_to_angle(distance: u.Quantity) -> u.Quantity:
 
 
 def parse_yaml_input(val):
-    """YAML value, with text read as a Quantity and a list of text as a list of them."""
+    """
+    YAML value, with text read as a Quantity.
+
+    A list of text becomes a list of quantities. A null in it stays None,
+    so `[null, 1 arcsec]` sweeps an optional setting off and on.
+    """
     if isinstance(val, str):
         return u.Quantity(val)
     elif isinstance(val, (list, tuple)):
-        if all(isinstance(v, str) for v in val):
-            return [u.Quantity(v) for v in val]
+        if all(isinstance(v, str) or v is None for v in val):
+            return [None if v is None else u.Quantity(v) for v in val]
         else:
             return list(val)
     else:
@@ -646,7 +664,9 @@ def get_git_commit_id() -> str:
 
     Only a git checkout of ECLIPSE, with the package in its `src` folder,
     has one. An install inside another repository, such as a project's
-    `.venv`, gets "unknown", not that repository's commit.
+    `.venv`, gets "unknown", not that repository's commit. A checkout whose
+    `src` folder has changes not committed gets the commit followed by
+    "-dirty".
     """
     try:
         from importlib.resources import files
@@ -666,9 +686,16 @@ def get_git_commit_id() -> str:
             ["git", "rev-parse", "HEAD"],
             capture_output=True, text=True, cwd=pkg_path, timeout=5,
         )
-        if result.returncode == 0:
-            return result.stdout.strip()
-        return "unknown (not a git repository)"
+        if result.returncode != 0:
+            return "unknown (not a git repository)"
+        # Code that differs from the commit, or is not in it, is marked as
+        # git describe --dirty marks it.
+        changes = subprocess.run(
+            ["git", "status", "--porcelain", "--", "src"],
+            capture_output=True, text=True, cwd=pkg_path, timeout=5,
+        )
+        dirty = changes.returncode == 0 and changes.stdout.strip() != ""
+        return result.stdout.strip() + ("-dirty" if dirty else "")
     except Exception as e:
         return f"unknown ({e})"
 
@@ -680,6 +707,57 @@ def _get_software_version() -> str:
         return eclipse.__version__
     except Exception:
         return "unknown"
+
+
+def _canonical_form(val):
+    """
+    Value in a form that does not depend on the unit it is given in.
+
+    A quantity becomes `(number, unit)`, in its unit reduced to SI base
+    units, with any pixels, photons, electrons or DN kept as they are. So
+    `40 * u.s` and `40000 * u.ms` both give `(40.0, s)`, and photons per
+    cm2 and per m2 are told apart. A temperature is in kelvin, through the
+    temperature equivalency, and a dimensionless quantity is a plain number.
+    Anything else is returned as it is.
+    """
+    if not isinstance(val, u.Quantity):
+        return val
+    if val.unit.is_equivalent(u.K, equivalencies=u.temperature()):
+        return float(val.to_value(u.K, equivalencies=u.temperature())), u.K
+    decomposed = val.unit.decompose()
+    unit = u.CompositeUnit(1, decomposed.bases, decomposed.powers)
+    value = float(val.to_value(unit))
+    if unit == u.dimensionless_unscaled:
+        return value
+    return value, unit
+
+
+def _same_form(one, other) -> bool:
+    """
+    Whether two values from `_canonical_form` are the same setting.
+
+    Numbers match to a part in 1e9, the tolerance
+    `get_results_for_combination` matches settings to, so two values it
+    could not tell apart are not both run, and a temperature in Celsius
+    matches the same one in kelvin despite rounding.
+    """
+    def is_quantity(form):
+        return (isinstance(form, tuple) and len(form) == 2
+                and isinstance(form[1], u.UnitBase))
+
+    def is_number(form):
+        return (isinstance(form, (int, float, np.integer, np.floating))
+                and not isinstance(form, (bool, np.bool_)))
+
+    if is_quantity(one) and is_quantity(other):
+        if one[1] != other[1]:
+            return False
+        one, other = one[0], other[0]
+    elif is_quantity(one) or is_quantity(other):
+        return False
+    if is_number(one) and is_number(other):
+        return bool(np.isclose(one, other, rtol=1e-9, atol=0.0))
+    return bool(one == other)
 
 
 def deduplicate_list(param_list, param_name):
@@ -698,27 +776,17 @@ def deduplicate_list(param_list, param_name):
     list
         Values without duplicates, in their original order.
     """
-    seen = set()
+    seen = []
     deduplicated = []
     duplicates_found = False
 
     for item in param_list:
-        if hasattr(item, "unit"):
-            try:
-                key = float(item.si.value)
-            except Exception:
-                try:
-                    key = float(item.to(u.K, equivalencies=u.temperature()).value)
-                except Exception:
-                    key = float(item.value)
-        else:
-            key = item
-
-        if key not in seen:
-            seen.add(key)
-            deduplicated.append(item)
-        else:
+        form = _canonical_form(item)
+        if any(_same_form(form, other) for other in seen):
             duplicates_found = True
+        else:
+            seen.append(form)
+            deduplicated.append(item)
 
     if duplicates_found:
         warnings.warn(
@@ -843,18 +911,13 @@ def _to_canonical_scalar(val):
     """
     Value as a plain scalar, for comparing parameters.
 
-    Quantities become their SI value, so `40 * u.s` and `40000 * u.ms` both
-    give 40.0. Offset units such as Celsius are converted to Kelvin first.
+    Quantities become their value in SI base units, so `40 * u.s` and
+    `40000 * u.ms` both give 40.0. Pixels, photons, electrons and DN are
+    kept as they are, so `1 photon / cm2` gives 1e4. Offset units such as
+    Celsius are converted to Kelvin first.
     """
-    if not hasattr(val, "unit"):
-        return val
-    try:
-        return float(val.si.value)
-    except Exception:
-        try:
-            return float(val.to(u.K, equivalencies=u.temperature()).value)
-        except Exception:
-            return float(val.value)
+    form = _canonical_form(val)
+    return form[0] if isinstance(val, u.Quantity) and isinstance(form, tuple) else form
 
 
 def _params_to_key(params: dict) -> tuple:
@@ -921,6 +984,11 @@ def tqdm_joblib(tqdm_object):
 def _fwhm_to_sigma(fwhm: float) -> float:
     """Gaussian sigma of a FWHM: FWHM / (2 * sqrt(2 * ln2))."""
     return fwhm / (2.0 * np.sqrt(2.0 * np.log(2.0)))
+
+
+def _thermal_speed(temperature: u.Quantity, mass: u.Quantity) -> u.Quantity:
+    """Thermal speed sqrt(k_B T / m), the 1-sigma spread of velocity along a line of sight."""
+    return np.sqrt(const.k_B * u.Quantity(temperature) / u.Quantity(mass))
 
 
 # Keys that moved or were renamed, so an old config is told where each went.

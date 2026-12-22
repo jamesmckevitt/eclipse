@@ -1,10 +1,10 @@
 # Atmosphere files
 
-An atmosphere file holds the temperature, density and velocity of one snapshot of a simulation, on a grid of cells, for [synthesis](../emission/mhd.md) or a [raster](../observe/rasters.md).
+An atmosphere file holds one snapshot of a simulation, for [synthesis](../emission/mhd.md) or a [raster](../observe/rasters.md). It gives the temperature, density and velocity on a grid of cells. This page describes the file and shows you how to write one.
 
 ## What one holds
 
-Root attributes:
+The file's root has these attributes:
 
 | Attribute | Value |
 | --- | --- |
@@ -12,7 +12,7 @@ Root attributes:
 | `version` | `1` |
 | `source` | A description of the simulation (optional) |
 
-Datasets, each with a `unit` attribute astropy can read, such as `K`, `g / cm3` or `km / s`:
+It holds these datasets, each with a `unit` attribute that astropy can read, such as `K`, `g / cm3` or `km / s`:
 
 | Dataset | Shape | Description |
 | --- | --- | --- |
@@ -24,9 +24,11 @@ Datasets, each with a `unit` attribute astropy can read, such as `K`, `g / cm3` 
 | `velocity_x`, `velocity_y`, `velocity_z` | `(nz, ny, nx)` | Positive towards increasing coordinate; only those along the line of sight are needed |
 | `time` | scalar | Time of the snapshot (optional) |
 
-z points up. The two image axes must be evenly spaced; the line of sight need not be.
+z points up. The two image axes must be evenly spaced, but the line of sight need not be.
 
 ## Writing one in Python
+
+The easiest way to write one is from Python, with `Atmosphere` and `write_atmosphere`:
 
 ```python
 import astropy.units as u
@@ -46,11 +48,11 @@ atmosphere = Atmosphere(
 write_atmosphere(atmosphere, "atmosphere.h5")
 ```
 
-`edges_from_centres` puts each edge halfway between two centres.
+If you have the cell centres, `edges_from_centres` puts each edge halfway between two of them.
 
 ## Writing one from other languages
 
-Any HDF5 library can write it. A minimal file for a view from above, in `h5dump`:
+You can also write the file with any HDF5 library. Here is a minimal file for a view from above, as `h5dump` shows it:
 
 ```text
 HDF5 "atmosphere.h5" {
@@ -69,11 +71,11 @@ GROUP "/" {
 }
 ```
 
-A Fortran array `(nx, ny, nz)` is written as `(nz, ny, nx)`, as needed. float32 cubes halve the file.
+A Fortran array `(nx, ny, nz)` is written as `(nz, ny, nx)`, which is the order needed. float32 cubes make the file half the size.
 
 ## Reading one
 
-`read_atmosphere` reads one into an `Atmosphere`. To see what a file holds:
+`read_atmosphere` reads a file into an `Atmosphere`. To see what a file holds, run:
 
 ```bash
 eclipse-atmosphere info atmosphere.h5

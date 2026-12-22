@@ -51,7 +51,7 @@ def _electron_cube():
 def _electrons_per_photon(det, wavelength):
     """Mean electrons freed per absorbed photon: photon energy over w(T)."""
     temp_k = det.ccd_temperature.to_value(u.K, equivalencies=u.temperature())
-    w_ev = 3.71 - 0.0006 * (temp_k - 300.0)
+    w_ev = 3.66 - 0.00048 * (temp_k - 300.0)
     return (12398.419843320026 / wavelength.to_value(u.Angstrom)) / w_ev
 
 

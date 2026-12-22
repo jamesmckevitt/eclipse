@@ -1,6 +1,6 @@
 # Effective area
 
-The telescope's collecting area times its throughput, times the detector's quantum efficiency.
+This example plots the effective area, which is the telescope's collecting area times its throughput, times the detector's quantum efficiency.
 
 ```python
 --8<-- "docs/gallery/effective_area.py"

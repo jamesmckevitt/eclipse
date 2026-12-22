@@ -55,7 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="eclipse",
         description="ECLIPSE: Emission Calculation and Line Prediction for SOLAR-C EUVST",
         epilog="The documentation says how to write a run file: "
-               "https://solarc-eclipse.readthedocs.io",
+               "https://eclipse.readthedocs.io",
     )
     parser.add_argument("--version", action="version", version=f"ECLIPSE {__version__}")
     parser.add_argument("--config", type=str, default=None,
@@ -109,7 +109,7 @@ def main(argv=None):
         if not args.config:
             print("Usage: eclipse run <run file>")
             print("\nThe documentation says how to write one: "
-                  "https://solarc-eclipse.readthedocs.io")
+                  "https://eclipse.readthedocs.io")
             print("\nFor more help: eclipse --help")
             return
         warnings.warn(f"'eclipse --config {args.config}' is the old form of 'eclipse run "

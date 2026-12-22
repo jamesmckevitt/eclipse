@@ -328,7 +328,7 @@ def test_photon_arrival_sampling_preserves_the_mean():
 def test_electron_conversion_applies_quantum_efficiency_and_fano_gain():
     """Mean electrons per detected photon is E_ph / w(T).
 
-    w(T) = 3.71 - 0.0006 (T - 300) eV per electron-hole pair, about
+    w(T) = 3.66 - 0.00048 (T - 300) eV per electron-hole pair, about
     seventeen electrons per photon at 195 Angstrom. The quantum efficiency
     is a binomial draw, so the mean carries one factor of it.
     """
@@ -347,7 +347,7 @@ def test_electron_conversion_applies_quantum_efficiency_and_fano_gain():
     out = to_electrons(photons, 1 * u.s, det)
 
     temp_k = det.ccd_temperature.to_value(u.K, equivalencies=u.temperature())
-    w_ev = 3.71 - 0.0006 * (temp_k - 300.0)
+    w_ev = 3.66 - 0.00048 * (temp_k - 300.0)
     e_ph_ev = HC_ERG_CM / REST.to_value(u.cm) / ERG_PER_EV
     expected = 500 * det.qe_euv * (e_ph_ev / w_ev)
 
@@ -515,6 +515,13 @@ def test_dn_are_whole_dn_per_pixel_whatever_the_unit_of_the_maximum():
     # The maximum is 65535 DN per pixel, so 50400.4 DN rounds and 70000 clips.
     dn = _digitise(np.array([50400.4, 70000.0]) * gain, det)
     np.testing.assert_array_equal(dn, [50400.0, 65535.0])
+
+
+def test_eis_saturates_at_the_top_of_its_14_bit_range():
+    det = Detector_EIS()
+    gain = det.gain_e_per_dn.to_value(u.electron / u.DN)
+    dn = _digitise(np.array([16000.0, 20000.0]) * gain, det)
+    np.testing.assert_array_equal(dn, [16000.0, 16383.0])
 
 
 def test_dark_electrons_per_row_draw_as_over_every_pixel():

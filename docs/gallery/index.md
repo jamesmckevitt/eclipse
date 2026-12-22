@@ -1,6 +1,6 @@
 # Other quick examples
 
-Short scripts that use the `eclipse` package from Python. Each page shows a script's code and its figure, and links to the script. The [API reference](../api.md) lists everything they use, and [Run files](../run-files.md#running-it-elsewhere) shows how to run a run file from Python.
+These short scripts show you how to use the `eclipse` package from Python. Each page shows a script's code and its figure, and links to the script. The [API reference](../api.md) lists everything they use. To run a run file from Python, see [Run files](../run-files.md#running-it-elsewhere).
 
 ## The instrument
 
@@ -29,6 +29,16 @@ Short scripts that use the `eclipse` package from Python. Each page shows a scri
 -   [![The FWHM of the spectral PSF for the 0.2, 0.4, 0.8 and 1.6 arcsec slits](images/spectral_psf.png)](spectral-psf.md)
 
     [Spectral PSF](spectral-psf.md)
+
+</div>
+
+## Simulations
+
+<div class="grid cards" markdown>
+
+-   [![The mean DEM of the core of an active region, and its mean emission measure by temperature and velocity](images/dem_and_vdem.png)](dem-and-vdem.md)
+
+    [DEM and VDEM](dem-and-vdem.md)
 
 </div>
 

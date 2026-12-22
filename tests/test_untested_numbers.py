@@ -13,9 +13,9 @@ from eclipse.readout import MEASURED_SLIT_IMAGE_TILT, FocalPlane_SWC
 
 REST = 195.119 * u.AA
 # Energy per electron-hole pair in silicon at -60 C, the SWC operating
-# temperature: w(T) = 3.71 - 0.0006 (T - 300) eV.
+# temperature: w(T) = 3.66 - 0.00048 (T - 300) eV.
 ELECTRONS_PER_PHOTON = ((const.h * const.c / REST).to_value(u.eV)
-                        / (3.71 - 0.0006 * (213.15 - 300.0)))
+                        / (3.66 - 0.00048 * (213.15 - 300.0)))
 
 
 def _photons(value, shape=(1000, 1000, 1)):
@@ -71,7 +71,11 @@ def test_electrons_are_rounded_to_the_nearest_dn():
 
 
 def test_a_synthesised_line_has_the_brightness_and_the_thermal_width_it_should():
-    """G EM / 4 pi, spread over a Gaussian of sigma lambda0 sqrt(kT / m) / c."""
+    """G EM / 4 pi, spread over a Gaussian of sigma lambda0 sqrt(kT / m) / c.
+
+    Each bin holds the Gaussian's mean over it, which adds a twelfth of the
+    bin width squared to the variance.
+    """
     from eclipse.synthesis import synthesise_spectra
     log_t = np.array([6.2])
     grid = np.arange(-200, 201) * u.km / u.s
@@ -91,7 +95,7 @@ def test_a_synthesised_line_has_the_brightness_and_the_thermal_width_it_should()
     sigma = (REST * np.sqrt(const.k_B * 10**6.2 * u.K / iron) / const.c).to_value(u.cm)
     centre = (spectrum * wavelength).sum() / spectrum.sum()
     width = np.sqrt((spectrum * (wavelength - centre) ** 2).sum() / spectrum.sum())
-    assert width == pytest.approx(sigma, rel=1e-6)
+    assert width == pytest.approx(np.sqrt(sigma**2 + step**2 / 12), rel=1e-6, abs=0)
 
 
 def test_the_filter_attenuates_the_visible_stray_light():

@@ -219,3 +219,10 @@ def test_the_held_long_wavelength_decay_is_not_mentioned_for_the_short_band():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         eis_calibration.effective_area(195.0, "2020-01-01", "dz2013")
+
+
+def test_a_wavelength_in_any_unit_gives_the_same_area():
+    in_angstrom = eis_calibration.effective_area(195.12, "2012-06-03", "dz2025")
+    in_nm = eis_calibration.effective_area(19.512 * u.nm, "2012-06-03", "dz2025")
+    assert np.isfinite(in_nm[0])
+    assert in_nm[0] == pytest.approx(in_angstrom[0], rel=1e-12)

@@ -8,13 +8,14 @@ import astropy.units as u
 import astropy.constants as const
 from ndcube import NDCube
 from scipy.ndimage import convolve1d
-from scipy.signal import convolve2d
 from scipy.special import erf
 from scipy.stats import binom, poisson
 from . import resolution_budget
 from .config import _pair_energy
-from .sampling import _carry_photon_wavelengths
-from .utils import wl_to_vel, vel_to_wl, debug_break, _fwhm_to_sigma
+from .pinhole_diffraction import (_pinholes_on, _spectral_places, airy_peak_fraction_per_pixel,
+                                  calculate_pinhole_diffraction_pattern)
+from .sampling import _REACH_IN_SIGMA, _carry_photon_wavelengths
+from .utils import _fwhm_to_sigma
 
 
 def _poisson_inverse_transform(mean_counts, size=None) -> np.ndarray:
@@ -598,21 +599,34 @@ def spectral_psf_fwhm(tel, det, slit_width: u.Quantity) -> float:
 
 
 def _reach(fwhm: float) -> int:
-    """Pixels a kernel six sigma wide reaches either side of its centre, at least three."""
+    """Pixels either side of the centre of a span six sigma wide, at least three."""
     n = max(7, int(np.ceil(6 * _fwhm_to_sigma(fwhm))))
     if n % 2 == 0:
         n += 1
     return n // 2
 
 
+def _kernel_reach(fwhm: float) -> int:
+    """
+    Pixels a Gaussian blur kernel reaches either side of its centre.
+
+    As far as the blurs of `sampling` reach, beyond which the Gaussian holds
+    less than 1e-30 of its weight, so the kernel keeps the Gaussian's
+    variance.
+    """
+    return int(np.ceil(_REACH_IN_SIGMA * _fwhm_to_sigma(fwhm)))
+
+
 def spectral_psf_reach(tel, det, slit_width: u.Quantity) -> int:
     """
-    Pixels the spectral PSF kernel reaches either side of its centre.
+    Pixels the spectral PSF is taken to reach either side of a line.
 
-    For either `spectral_psf`, the kernel spans six sigma of the Gaussian of
+    For either `spectral_psf`, six sigma of the Gaussian of
     :func:`spectral_psf_fwhm`, rounded up to an odd number of pixels, at
-    least seven. The convolution PSF is no wider, and the pixels left out
-    hold at most a few parts in ten thousand of it, for the narrowest slit.
+    least seven. The convolution PSF is no wider, and the pixels beyond hold
+    at most a few parts in ten thousand of it, for the narrowest slit.
+    Windows are widened by it (:func:`spectral_psf_margin`). The blur
+    kernels reach further, so that they keep the Gaussian's variance.
     """
     return _reach(spectral_psf_fwhm(tel, det, slit_width))
 
@@ -657,7 +671,7 @@ def _spectral_response(tel, det, slit_width: u.Quantity, spectral_psf: str) -> t
 
 def _spectral_kernel(tel, det, slit_width: u.Quantity, spectral_psf: str) -> np.ndarray:
     """
-    Spectral response at whole pixels out to :func:`spectral_psf_reach`.
+    Spectral response at whole pixels out to :func:`_kernel_reach`.
 
     With `spectral_psf="quadrature"` a Gaussian, not normalised. With
     `spectral_psf="convolution"` :func:`spectral_line_spread`, which sums to
@@ -666,7 +680,7 @@ def _spectral_kernel(tel, det, slit_width: u.Quantity, spectral_psf: str) -> np.
     if spectral_psf == "convolution":
         return spectral_line_spread(tel, det, slit_width)
     sigma, _ = _spectral_response(tel, det, slit_width, spectral_psf)
-    reach = spectral_psf_reach(tel, det, slit_width)
+    reach = _kernel_reach(spectral_psf_fwhm(tel, det, slit_width))
     offsets = np.arange(-reach, reach + 1)
     return np.exp(-0.5 * (offsets / sigma) ** 2)
 
@@ -699,7 +713,7 @@ def spectral_line_spread(tel, det, slit_width: u.Quantity) -> np.ndarray:
     # taken at pixel centres, over the same pixels as the Gaussian kernel.
     sigma, width = _spectral_response(tel, det, slit_width, "convolution")
     half = 0.5 * width
-    reach = spectral_psf_reach(tel, det, slit_width)
+    reach = _kernel_reach(spectral_psf_fwhm(tel, det, slit_width))
     x = np.arange(-reach, reach + 1)
     scale = np.sqrt(2.0) * sigma
     kernel = 0.5 * (erf((x + half) / scale) - erf((x - half) / scale))
@@ -753,7 +767,7 @@ def apply_focusing_optics_psf(
     """
     # A uniform scene is blurred in wavelength only, as "zero" would darken
     # its ends. Zero fill also darkens a raster's ends, though the Sun goes
-    # on past them: with the default SWC PSF, nine rows wide, the end row
+    # on past them. With the default SWC PSF, 3.2 rows FWHM, the end row
     # loses about a third, the next 13 per cent and the one after 3 per cent.
     if boundary not in ("replicate", "zero"):
         raise ValueError(
@@ -775,57 +789,33 @@ def apply_focusing_optics_psf(
             "[spatial_fwhm, spectral_fwhm] in pixel units."
         )
 
-    # The profile in wavelength, axis 1 of each frame, depends on the slit.
+    # The profile in wavelength, the last axis, depends on the slit.
     spectral_1d = _spectral_kernel(tel, det, sim.slit_width, sim.spectral_psf)
-    kx = spectral_1d.size
-    quadrature = sim.spectral_psf == "quadrature"
-
-    # FWHM in pixels along the slit, axis 0 of each frame.
-    spatial_fwhm = spatial_psf_fwhm(tel, det)
-    sigma_spatial = _fwhm_to_sigma(spatial_fwhm)
-    ky = 2 * _reach(spatial_fwhm) + 1
+    # Light blurred past the ends of the wavelength grid is lost, as it is when
+    # the light is laid onto the pixels, so windows are widened by
+    # spectral_psf_margin.
+    psf_spectral = spectral_1d / spectral_1d.sum()
 
     if not convolve_spatial:
-        # Zero padding loses no flux, as the wavelength grid extends several
-        # sigma past the line.
-        psf_1d = spectral_1d / spectral_1d.sum()
-
         def blur(cube):
-            return convolve1d(cube, psf_1d, axis=2, mode="constant", cval=0.0)
+            return convolve1d(cube, psf_spectral, axis=2, mode="constant", cval=0.0)
 
         return _blurred_cube(signal, blur)
 
-    if quadrature:
-        sigma_spectral, _ = _spectral_response(tel, det, sim.slit_width, "quadrature")
-        cy, cx = ky // 2, kx // 2
-        y, x = np.mgrid[:ky, :kx]
-        y = (y - cy).astype(float)
-        x = (x - cx).astype(float)
-
-        psf = np.exp(-0.5 * ((y / sigma_spatial) ** 2
-                             + (x / sigma_spectral) ** 2))
-    else:
-        # The optics blur along the slit does not depend on the slit, so the
-        # PSF is the spatial Gaussian times the spectral profile.
-        y_1d = np.arange(ky) - ky // 2
-        psf = np.outer(np.exp(-0.5 * (y_1d / sigma_spatial) ** 2), spectral_1d)
-
-    psf /= psf.sum()
-
-    # Convolve each scan position's frame, (n_slit, n_lambda). Padding the
-    # slit axis by half a kernel gives every row replicated neighbours rather
-    # than convolve2d's zeros. The spectral axis is zero-filled.
-    pad = (ky // 2) if boundary == "replicate" else 0
+    # The optics blur along the slit, the first axis, does not depend on the
+    # slit, so the PSF is the Gaussian along the slit times the spectral
+    # profile, applied one axis at a time.
+    spatial_fwhm = spatial_psf_fwhm(tel, det)
+    reach = _kernel_reach(spatial_fwhm)
+    rows = np.arange(-reach, reach + 1)
+    psf_spatial = np.exp(-0.5 * (rows / _fwhm_to_sigma(spatial_fwhm)) ** 2)
+    psf_spatial /= psf_spatial.sum()
+    # "replicate" repeats the end rows outward, "zero" takes zeros.
+    slit_mode = "nearest" if boundary == "replicate" else "constant"
 
     def blur(cube):
-        blurred = np.empty(cube.shape)
-        for i in range(n_scan):
-            frame = cube[:, i, :]
-            if pad:
-                frame = np.pad(frame, ((pad, pad), (0, 0)), mode="edge")
-            convolved = convolve2d(frame, psf, mode="same")
-            blurred[:, i, :] = convolved[pad:pad + n_slit, :] if pad else convolved
-        return blurred
+        along_slit = convolve1d(cube, psf_spatial, axis=0, mode=slit_mode, cval=0.0)
+        return convolve1d(along_slit, psf_spectral, axis=2, mode="constant", cval=0.0)
 
     return _blurred_cube(signal, blur)
 
@@ -1141,6 +1131,21 @@ def apply_exposure(I: NDCube, t_exp: u.Quantity) -> NDCube:
     )
 
 
+def _visible_stray_light_rate(vis_sl: u.Quantity, det, tel=None) -> u.Quantity:
+    """
+    Visible stray light photons per second reaching each pixel.
+
+    `vis_sl` in photons per second per cm2 is taken over one pixel's area,
+    and through the filter if `tel` has one, as in
+    `add_visible_stray_light`.
+    """
+    pixel_area = ((det.pix_size*1*u.pix)**2)/u.pix  # cm/pix -> cm2/pixel
+    vis_sl_per_pixel = (vis_sl * pixel_area).to(u.photon / (u.s * u.pixel))
+    if tel is not None and hasattr(tel, 'filter'):
+        vis_sl_per_pixel *= tel.filter.visible_light_throughput()
+    return vis_sl_per_pixel
+
+
 def add_visible_stray_light(electrons: NDCube, t_exp: u.Quantity, det, sim, tel=None,
                             *, noise: bool = True) -> NDCube:
     """
@@ -1182,14 +1187,7 @@ def add_visible_stray_light(electrons: NDCube, t_exp: u.Quantity, det, sim, tel=
                 f"vis_sl must be 0.")
         return electrons
 
-    # From photon/s/cm2 to photon/s/pixel.
-    pixel_area = ((det.pix_size*1*u.pix)**2)/u.pix  # cm/pix -> cm2/pixel
-    vis_sl_per_pixel = (sim.vis_sl * pixel_area).to(u.photon / (u.s * u.pixel))
-    
-    if tel is not None and hasattr(tel, 'filter'):
-        filter_throughput = tel.filter.visible_light_throughput()
-        vis_sl_per_pixel *= filter_throughput
-    
+    vis_sl_per_pixel = _visible_stray_light_rate(sim.vis_sl, det, tel)
     vis_mean = (vis_sl_per_pixel * t_exp).to_value(u.photon / u.pixel)
     if noise:
         n_vis_ph = np.random.poisson(
@@ -1199,7 +1197,7 @@ def add_visible_stray_light(electrons: NDCube, t_exp: u.Quantity, det, sim, tel=
 
     # A detected visible photon frees exactly one electron: its couple of eV
     # is below the 3.7 eV per electron-hole pair, so the EUV model with a
-    # Fano spread does not apply (it would give 0.55).
+    # Fano spread does not apply (it would give 0.56).
     vis_incident = n_vis_ph.to_value(u.photon / u.pixel)
     if noise:
         vis_photons_detected = np.random.binomial(
@@ -1250,26 +1248,17 @@ def add_pinhole_visible_light(electrons: NDCube, t_exp: u.Quantity, det, sim, te
         Electrons in each pixel with the pinholes' light added, in electron
         per pixel.
     """
-    if not (sim.enable_pinholes and len(sim.pinhole_sizes) > 0):
+    if not _pinholes_on(sim):
         return electrons
-    
-    # Import here to avoid circular imports.
-    from .pinhole_diffraction import (
-        airy_peak_fraction_per_pixel, calculate_pinhole_diffraction_pattern)
-    
+
     data_shape = electrons.data.shape  # (n_slit, n_scan, n_spectral)
     
     visible_wavelength = sim.pinhole_visible_wavelength
     
     additional_electrons = np.zeros_like(electrons.data)
 
-    # Without spectral positions, every pinhole is at the centre of the
-    # spectral window.
-    spectral_positions = (list(sim.pinhole_positions_spectral)
-                          or [None] * len(sim.pinhole_sizes))
-
     for pinhole_diameter, pinhole_position, pinhole_spectral in zip(
-            sim.pinhole_sizes, sim.pinhole_positions, spectral_positions):
+            sim.pinhole_sizes, sim.pinhole_positions, _spectral_places(sim, electrons, det)):
         pinhole_area = np.pi * (pinhole_diameter / 2)**2
 
         # Unfiltered visible photons over the pinhole's area, with vis_sl in
@@ -1287,7 +1276,7 @@ def add_pinhole_visible_light(electrons: NDCube, t_exp: u.Quantity, det, sim, te
             plate_scale=det.plate_scale_angle,
             distance=det.filter_distance,
             wavelength=visible_wavelength,
-            pinhole_position_spectral=pinhole_spectral,
+            **pinhole_spectral,
         )
 
         # Scale the pattern by its absolute normalisation, not its sum over the

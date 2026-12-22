@@ -17,7 +17,7 @@ from eclipse.fitting import fit_cube_gauss
 from eclipse.monte_carlo import simulate_once
 from eclipse.radiometric import (across_slit_fwhm, apply_focusing_optics_psf,
                                  spectral_psf_fwhm, spectral_psf_margin)
-from eclipse.sampling import centred_edges, pixel_weights
+from eclipse.sampling import centred_edges, pixel_weights, points_onto_pixels
 from eclipse.utils import _fwhm_to_sigma, angle_to_distance
 
 REST = 195.119 * u.AA
@@ -69,6 +69,15 @@ def test_blurring_keeps_every_cells_light():
     for sigma, width in ((0.3, 0.0), (0.1, 0.5)):
         weights = pixel_weights(cells, pixels, sigma, width)
         assert weights.T @ np.diff(pixels) == pytest.approx(np.diff(cells), rel=1e-12)
+
+
+@pytest.mark.parametrize("sigma, width", [(2.44, 0.0), (1.5, 2.0)])
+def test_a_points_light_falls_alike_on_the_pixels_either_side_of_it(sigma, width):
+    """The far wing above the point keeps its light as the one below does."""
+    pixels = np.arange(-40.5, 41.0)
+    share = points_onto_pixels([0.0], pixels, sigma, width).toarray()[:, 0]
+    assert share[0] == 0.0 and share[-1] == 0.0
+    np.testing.assert_allclose(share, share[::-1], rtol=1e-12, atol=0.0)
 
 
 def test_a_scene_that_goes_on_past_its_edges_is_as_bright_at_them():

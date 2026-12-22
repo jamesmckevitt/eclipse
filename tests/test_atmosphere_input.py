@@ -888,3 +888,17 @@ def test_the_line_cube_refuses_a_stretched_image_axis_whatever_calls_it():
     with pytest.raises(ValueError, match="x axis.*not evenly spaced"):
         synthesis.create_line_cube(LINE, line, reference,
                                    u.erg / u.s / u.cm**2 / u.sr / u.cm, "z")
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_a_crop_on_cell_edges_keeps_only_the_cells_between_them(dtype):
+    """Single-precision edges far from zero round by more than a millionth of a cell."""
+    nz, ny, nx = 400, 2, 2
+    z_edges = (np.arange(nz + 1) * 0.192).astype(dtype) * u.Mm
+    xy = np.arange(3) * 0.192 * u.Mm
+    atmosphere = Atmosphere(temperature=np.full((nz, ny, nx), 1e6) * u.K,
+                            electron_density=np.full((nz, ny, nx), 1e9) / u.cm**3,
+                            x_edges=xy, y_edges=xy, z_edges=z_edges)
+    for cells in (50, 100, 260, 333):
+        kept = atmosphere.cropped(z=(0 * u.Mm, cells * 0.192 * u.Mm))
+        assert kept.shape[0] == cells

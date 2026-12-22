@@ -11,7 +11,7 @@ from eclipse import band as band_module
 from eclipse import synthesis
 from eclipse.atmosphere import Atmosphere, write_atmosphere
 from eclipse.band import (BandLines, IonLines, band_lines_for, band_spectra, band_wavelengths,
-                          write_band_lines)
+                          read_band_lines, write_band_lines)
 from eclipse.config import Detector_SWC, Telescope_EUVST
 from eclipse.frame import photons_from_lines, photons_from_spectrum
 from eclipse.full_frame import full_ccd_frame
@@ -146,6 +146,8 @@ G_LINES = np.array([1e-24, 3e-24, 2e-24])
 
 
 def _band_lines(logT_grid, logN_grid, band=(194.0, 196.5), **kwargs):
+    import fiasco
+
     g = np.broadcast_to(G_LINES[:, None, None], (LINES.size, logN_grid.size, logT_grid.size))
     # G rises by its value at 1e7 cm^-3 per decade of density, so the density used shows.
     g = g * (1 + (np.asarray(logN_grid, dtype=float) - 7.0))[None, :, None]
@@ -155,7 +157,9 @@ def _band_lines(logT_grid, logN_grid, band=(194.0, 196.5), **kwargs):
     return BandLines(band=tuple(band), logT_grid=np.asarray(logT_grid, dtype=float),
                      logN_grid=np.asarray(logN_grid, dtype=float),
                      abundance=kwargs.get("abundance", "sun_coronal_2021_chianti"),
-                     hdf5_dbase_root="test", ions=[ion])
+                     hdf5_dbase_root=str(kwargs.get("hdf5_dbase_root")
+                                         or fiasco.defaults["hdf5_dbase_root"]),
+                     ions=[ion])
 
 
 def test_the_bands_spectrum_holds_each_lines_light_at_its_doppler_shift():
@@ -362,6 +366,35 @@ def test_a_file_of_a_bands_lines_is_read_back_only_if_it_serves(tmp_path, monkey
     assert path.is_file()
 
 
+def test_a_file_of_a_bands_lines_from_another_chianti_database_is_worked_out_again(
+        tmp_path, monkeypatch, capsys):
+    """With no database named, the file's is compared with fiasco's default."""
+    import fiasco
+
+    logT, logN = np.linspace(5.0, 7.0, 21), np.linspace(8.2, 9.4, 5)
+    old = _band_lines(logT, np.linspace(7.0, 13.0, 21), hdf5_dbase_root=tmp_path / "chianti_10")
+    path = write_band_lines(old, tmp_path / "lines.h5")
+    monkeypatch.setitem(fiasco.defaults, "hdf5_dbase_root", tmp_path / "chianti_10")
+    monkeypatch.setattr(band_module, "band_contribution_functions",
+                        lambda *args, **kwargs: pytest.fail("the lines were worked out"))
+    assert band_lines_for(path, (194.5, 196.0), logT, logN).hdf5_dbase_root == str(
+        tmp_path / "chianti_10")
+    # After fiasco is pointed at another database, the lines are worked out from it.
+    monkeypatch.setitem(fiasco.defaults, "hdf5_dbase_root", tmp_path / "chianti_11")
+    made = []
+    monkeypatch.setattr(band_module, "band_contribution_functions",
+                        lambda band, logT, logN, **kwargs: made.append(kwargs) or _band_lines(
+                            logT, logN, band, **kwargs))
+    capsys.readouterr()
+    new = band_lines_for(path, (194.5, 196.0), logT, logN)
+    assert made == [dict(abundance="sun_coronal_2021_chianti", n_workers=0,
+                         hdf5_dbase_root=None)]
+    assert new.hdf5_dbase_root == str(tmp_path / "chianti_11")
+    assert (f"was worked out from the CHIANTI database at {tmp_path / 'chianti_10'}, and "
+            f"fiasco now reads {tmp_path / 'chianti_11'}") in capsys.readouterr().out
+    assert read_band_lines(path).hdf5_dbase_root == str(tmp_path / "chianti_11")
+
+
 def test_a_run_files_frame_of_the_band_under_the_slit_is_the_whole_images(tmp_path, monkeypatch):
     """A run's frame of the band, synthesised from a strip, matches the whole image's.
 
@@ -415,6 +448,33 @@ def test_a_strip_of_a_view_from_a_position_holds_the_whole_images_columns(tmp_pa
     full, part = whole.lines[name].intensity.value, strip.lines[name].intensity.value
     assert full[:, 1:4].any()
     assert np.allclose(part, full[:, 1:4], rtol=1e-12, atol=0)
+
+
+def test_a_strip_seen_from_a_position_keeps_each_lines_g_beside_its_dem(tmp_path, monkeypatch):
+    """Each line's G at each pixel's density is cut to the same strip as the DEM."""
+    name = "Fe12_195.1190"
+
+    def goft_rising_with_density(lines, **kwargs):
+        logT, logN = np.linspace(5.0, 7.0, 21), np.linspace(8.0, 10.0, 21)
+        # G rises with density, so each column's density shows in its G.
+        g_tn = 1e-24 * np.broadcast_to((1 + logN - 7.0)[:, None], (logN.size, logT.size))
+        return ({name: {"wl0": (195.119 * u.AA).to(u.cm), "g_tn": g_tn.copy(), "atom": 26,
+                        "ion": 12, "hdf5_dbase_root": None}}, logT, logN)
+
+    monkeypatch.setattr(synthesis, "compute_goft_fiasco", goft_rising_with_density)
+    words = ("--lines", name, "--position", "300 arcsec", "100 arcsec")
+    whole_path = _synthesise(tmp_path, "whole.h5", *words, monkeypatch=monkeypatch)
+    edges = read_synthesis(whole_path).x_edges.to_value(u.Mm)
+    limits = (f"{edges[1] + 0.01} Mm", f"{edges[4] - 0.01} Mm")
+    strip_path = _synthesise(tmp_path, "strip.h5", *words, "--image-x", *limits,
+                             monkeypatch=monkeypatch)
+    whole, strip = (read_synthesis_products(path) for path in (whole_path, strip_path))
+    g_whole, g_strip = whole["goft"][name]["g"], strip["goft"][name]["g"]
+    assert g_strip.shape == strip["dem_map"].shape == strip["electron_density"].shape
+    assert np.allclose(strip["dem_map"], whole["dem_map"][:, 1:4], rtol=1e-12, atol=0)
+    assert np.array_equal(g_strip, g_whole[:, 1:4])
+    # The columns' G differ, so a strip one column off would not match.
+    assert not np.allclose(g_whole[:, :3], g_whole[:, 1:4], rtol=1e-3, atol=0)
 
 
 def _many_lines(tmp_path):

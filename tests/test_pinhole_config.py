@@ -14,14 +14,14 @@ VALID = {
 
 
 def test_a_matched_pair_is_accepted():
-    sizes, positions, spectral = _parse_pinhole_config(dict(VALID))
+    sizes, positions, spectral, wavelengths = _parse_pinhole_config(dict(VALID))
     assert [s.to_value(u.um) for s in sizes] == [20.0, 5.0]
     assert positions == [0.3, 0.7]
-    assert spectral == []
+    assert spectral == [] and wavelengths == []
 
 
 def test_no_pinhole_keys_at_all_is_accepted():
-    assert _parse_pinhole_config({"instrument": "SWC"}) == ([], [], [])
+    assert _parse_pinhole_config({"instrument": "SWC"}) == ([], [], [], [])
 
 
 def test_positions_without_sizes_raises():
@@ -43,7 +43,7 @@ def test_mismatched_lengths_raise_and_say_both_lengths():
 
 def test_a_single_pinhole_may_be_written_unwrapped():
     """A one-pinhole config is usually written with YAML scalars, not lists."""
-    sizes, positions, _ = _parse_pinhole_config(
+    sizes, positions, _, _ = _parse_pinhole_config(
         {"pinhole_sizes": "20 um", "pinhole_positions": 0.5})
     assert [s.to_value(u.um) for s in sizes] == [20.0]
     assert positions == [0.5]
@@ -84,7 +84,7 @@ def test_spectral_positions_are_range_checked_at_config_time():
 
 def test_a_fully_specified_config_survives():
     config = dict(VALID, pinhole_positions_spectral=[0.1, 0.8])
-    sizes, positions, spectral = _parse_pinhole_config(config)
+    sizes, positions, spectral, _ = _parse_pinhole_config(config)
     assert len(sizes) == len(positions) == len(spectral) == 2
     assert spectral == [0.1, 0.8]
 
@@ -93,7 +93,7 @@ def test_quoted_numbers_reach_the_pipeline_as_floats():
     """A quoted '0.3' becomes a float, as the diffraction code needs a number."""
     config = dict(VALID, pinhole_positions=["0.3", "0.7"],
                   pinhole_positions_spectral=["0.1", "0.8"])
-    _, positions, spectral = _parse_pinhole_config(config)
+    _, positions, spectral, _ = _parse_pinhole_config(config)
     assert positions == [0.3, 0.7]
     assert spectral == [0.1, 0.8]
     assert all(type(v) is float for v in positions + spectral)

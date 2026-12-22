@@ -1,6 +1,6 @@
 # Your own line
 
-A line that is not in CHIANTI, or any spectra from your own code, written as a [synthesis file](../files/synthesis.md) and observed. Every pixel here has the same spectrum, where yours would come from your model.
+This example observes a line that is not in CHIANTI. The same works for any spectra from your own code. We write the spectra as a [synthesis file](../files/synthesis.md) and observe it. Every pixel here has the same spectrum, but yours would come from your model.
 
 ```python
 --8<-- "docs/gallery/own_line.py"

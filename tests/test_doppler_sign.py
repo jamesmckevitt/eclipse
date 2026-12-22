@@ -213,9 +213,15 @@ def test_the_view_from_the_other_side_is_mirrored_with_the_opposite_shift(
     assert _doppler_velocity(other_cube)[:, -half:] == pytest.approx(-towards, abs=0.1)
     assert _doppler_velocity(other_cube)[:, :-half] == pytest.approx(0.0, abs=0.1)
 
-    # Spectra and emission measure are mirrored about the rest wavelength,
-    # as the velocity grid is centred on zero.
-    assert other_cube.data == pytest.approx(named_cube.data[:, ::-1, ::-1], rel=1e-9)
+    # Emission measure and each pixel's light are mirrored exactly, as the
+    # velocity grid is centred on zero. The spectra are mirrored about the
+    # rest wavelength to order v/c, as a line is widened by 1 + v/c with its
+    # shift, so the redshifted one is the wider.
+    mirrored = named_cube.data[:, ::-1, ::-1]
+    assert other_cube.data.sum(axis=-1) == pytest.approx(mirrored.sum(axis=-1), rel=1e-9)
+    widening = 2 * (FLOW / const.c).decompose().value
+    np.testing.assert_allclose(other_cube.data, mirrored, rtol=0,
+                               atol=2 * widening * mirrored.max())
     assert other["em_tv"] == pytest.approx(named["em_tv"][:, ::-1, :, ::-1], rel=1e-9)
     assert other["dem_map"] == pytest.approx(named["dem_map"][:, ::-1], rel=1e-9)
 

@@ -23,11 +23,11 @@ A [synthesis file](../files/synthesis.md) in `run/input/`
 </div>
 </div>
 
-ECLIPSE adds up the emission measure along each line of sight by temperature and velocity, and multiplies it by each line's contribution function from CHIANTI, through [fiasco](https://fiasco.readthedocs.io/). The plasma is taken to be optically thin.
+This page shows how to synthesise the spectra your MHD simulation emits. ECLIPSE adds up the emission measure along each line of sight, by temperature and velocity. It then multiplies it by each line's contribution function from CHIANTI, which it gets through [fiasco](https://fiasco.readthedocs.io/). The plasma is taken to be optically thin.
 
 ## A minimal run
 
-Name the atmosphere file and the lines in a [run file](../run-files.md):
+To synthesise lines from your simulation, name the atmosphere file and the lines in a [run file](../run-files.md):
 
 ```yaml
 instrument: SWC
@@ -38,38 +38,40 @@ synthesis:
   crop_z: [0 Mm, 20 Mm]
 ```
 
+Then run the synthesis on its own:
+
 ```bash
 eclipse synthesise job.yaml
 ```
 
-The synthesis goes to `run/input/job.h5`. The `synthesis:` section takes the [options below](#command-line-options), with underscores in place of dashes.
+The synthesis is written to `run/input/job.h5`. In the `synthesis:` section you can give any of the [options below](#command-line-options), with underscores in place of dashes.
 
 ## The atmosphere file
 
-An [atmosphere file](../files/atmosphere.md) holds the simulation's temperature, its mass or electron density, its velocities and its cell edges, indexed `[z, y, x]` with z up.
+You first write your simulation as an [atmosphere file](../files/atmosphere.md). It holds the simulation's temperature, its mass or electron density, its velocities and its cell edges. The cubes are indexed `[z, y, x]`, with z pointing up.
 
 ### Electron density
 
-An `electron_density` in the file is used as it is. A `proton_density` is divided by CHIANTI's ratio of protons to electrons at each cell's temperature, the ratio the contribution functions use. Otherwise the mass density is divided by the mass per electron, worked out from `--abundance` for a fully ionised plasma (about 1.16 u for coronal abundances), or given with `--mass-per-electron`.
+If the file has an `electron_density`, it is used as it is. A `proton_density` is divided by CHIANTI's ratio of protons to electrons at each cell's temperature, which is the ratio the contribution functions use. Otherwise ECLIPSE divides the mass density by the mass per electron. It works this out from `--abundance` for a fully ionised plasma (about 1.16 u for coronal abundances), or you can give it with `--mass-per-electron`.
 
 ## Cropping and downsampling
 
-`--crop-x`, `--crop-y` and `--crop-z` keep a range of the box, in the file's coordinates. `--downsample N` keeps every N-th cell, each as big as the N it replaces.
+To synthesise only part of the box, use `--crop-x`, `--crop-y` and `--crop-z`. Each keeps a range of the box, in the file's coordinates. `--downsample N` keeps every N-th cell, and makes each one as big as the N cells it replaces.
 
 ## Seen from a position on the disk
 
-`--position` puts the box's centre at a helioprojective x and y, instead of seeing it from straight above. `--rotation` turns it about the vertical.
+By default you see the box from straight above. `--position` instead puts the box's centre at a helioprojective x and y, and `--rotation` turns it about the vertical. For example:
 
 ```bash
 synthesise-spectra --atmosphere atmosphere.h5 --lines Fe12_195.1190 \
   --position "600 arcsec" "-200 arcsec"
 ```
 
-The line of sight is then slanted, so the atmosphere file needs the velocity along each axis it leans along. The box is taken to repeat sideways unless `--no-wrap` is given.
+The line of sight is then slanted. The atmosphere file needs the velocity along each axis the line of sight leans along. The box is taken to repeat sideways, unless you give `--no-wrap`.
 
 ### The curved surface
 
-`--curvature` lays the box on the curved surface, each column along its own vertical. It needs `velocity_x`, `velocity_y` and `velocity_z`.
+With `--curvature`, the box is laid on the curved surface, and each column points along its own vertical. This needs `velocity_x`, `velocity_y` and `velocity_z`:
 
 ```bash
 synthesise-spectra --atmosphere atmosphere.h5 --lines Fe12_195.1190 \
@@ -77,6 +79,8 @@ synthesise-spectra --atmosphere atmosphere.h5 --lines Fe12_195.1190 \
 ```
 
 ## From the command line
+
+You can also synthesise without a run file, with `synthesise-spectra`:
 
 ```bash
 synthesise-spectra --atmosphere ./data/atmosphere.h5 --lines Fe12_195.1190 \
@@ -134,17 +138,17 @@ synthesise-spectra --atmosphere ./data/atmosphere.h5 --lines Fe12_195.1190 \
 
 ## Running it faster
 
-Downsample or crop for a first test, and use `--precision float32` for less memory.
+For a first test, we recommend that you downsample or crop the box. `--precision float32` uses less memory.
 
 ## Worked examples
 
 ### A MURaM active region
 
-The [worked example](../worked-example.ipynb) writes an atmosphere file from a MURaM active region and synthesises it.
+The [worked example](../worked-example.ipynb) takes you through writing an atmosphere file from a MURaM active region and synthesising it.
 
 ### A Bifrost quiet Sun
 
-The enhanced-network run `en024048_hion` of [Carlsson et al. (2016)](https://doi.org/10.1051/0004-6361/201527226) is on [Hinode SDC Europe](https://sdc.uio.no/search/simulations) as one FITS file per variable, in SI units, with `lg` names as log10 and the cell heights in the first extension. Download snapshot 385:
+Here we synthesise the enhanced-network run `en024048_hion` of [Carlsson et al. (2016)](https://doi.org/10.1051/0004-6361/201527226). It is on [Hinode SDC Europe](https://sdc.uio.no/search/simulations) as one FITS file per variable, in SI units. Names starting with `lg` hold log10 values, and the cell heights are in the first extension. First, download snapshot 385:
 
 ```bash
 for variable in lgtg lgr lgne uz; do
@@ -152,7 +156,7 @@ for variable in lgtg lgr lgne uz; do
 done
 ```
 
-and write it as an atmosphere file:
+Then write it as an atmosphere file:
 
 ```python
 import astropy.units as u
@@ -186,7 +190,7 @@ atmosphere = Atmosphere(
 write_atmosphere(atmosphere, "bifrost_385.h5")
 ```
 
-The box starts 2.4 Mm below the surface, so crop it to the part that emits:
+The box starts 2.4 Mm below the surface, so we crop it to the part that emits as we synthesise it:
 
 ```bash
 synthesise-spectra --atmosphere bifrost_385.h5 --lines Fe09_171.0730 \

@@ -201,6 +201,7 @@
 .md-typeset .home-aside { float: right; width: 11rem; margin: 0 0 1rem 1.5rem; text-align: center; font-size: 0.65rem; line-height: 1.4; color: var(--md-default-fg-color--light); }
 .md-typeset .home-aside img { width: 7rem; display: block; margin: 0 auto 0.5rem; }
 .md-typeset .home-aside p { margin: 0 0 0.4rem; }
+.md-typeset .home-aside .nowrap { white-space: nowrap; }
 @media screen and (max-width: 44.9375em) {
   .md-typeset .home-aside { float: none; width: auto; margin: 0 0 1rem; }
 }

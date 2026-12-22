@@ -26,12 +26,14 @@ from importlib.resources import files
 
 # Properties of each detector material, the defaults for a detector's
 # `fano_factor`, `pair_energy_300k` and `pair_energy_slope`. In silicon the
-# pair energy is 3.71 eV at 300 K and rises by 0.0006 eV per kelvin of cooling.
+# pair energy is 3.66 eV at room temperature, taken as 300 K, for photons of 50 to
+# 1500 eV (Scholze et al. 1998), and rises by 0.0131 per cent per kelvin of
+# cooling (Lowe and Sareen 2007), about 0.00048 eV per kelvin.
 DETECTOR_MATERIALS = {
     "silicon": {
         "fano_factor": 0.115,
-        "pair_energy_300k": 3.71 * u.eV,
-        "pair_energy_slope": -0.0006 * u.eV / u.K,
+        "pair_energy_300k": 3.66 * u.eV,
+        "pair_energy_slope": -0.00048 * u.eV / u.K,
     }
 }
 
@@ -55,6 +57,10 @@ MEASURED_SLIT_IMAGE_TILT = (0.991, 0.605)
 
 # Field angle the offsets are quoted at.
 TILT_REFERENCE_ANGLE = 140.0 * u.arcsec
+
+# Widths of the four SW slits, in arcsec, in the order of
+# `Telescope_EUVST.fiducial_lengths`.
+_SWC_SLIT_WIDTHS = (0.2, 0.4, 0.8, 1.6)
 
 
 def _material_value(det, name: str):
@@ -151,8 +157,8 @@ def _check_detector_material(det, section: str) -> None:
                              or not np.isfinite(fano) or fano < 0):
         raise ValueError(f"{section}.fano_factor must be a number, zero or more, or left out "
                          f"for the material's; got {fano!r}.")
-    for name, unit, example in (("pair_energy_300k", u.eV, "3.71 eV"),
-                                ("pair_energy_slope", u.eV / u.K, "-0.0006 eV / K")):
+    for name, unit, example in (("pair_energy_300k", u.eV, "3.66 eV"),
+                                ("pair_energy_slope", u.eV / u.K, "-0.00048 eV / K")):
         value = getattr(det, name)
         if value is not None and not (isinstance(value, u.Quantity) and value.isscalar
                                       and value.unit.is_equivalent(unit)
@@ -502,13 +508,22 @@ def _load_throughput_table(path) -> tuple[u.Quantity, np.ndarray]:
 
     Comment lines are skipped. Each table is read once and cached, as
     rereading the tables at every wavelength of a spectrum would take
-    minutes. The cached arrays are read-only.
+    minutes. A file is cached by its absolute path, modification time and
+    size, so a table edited in place is read again, and a relative path is
+    the file it names from the current directory. The cached arrays are
+    read-only.
     """
-    key = str(path)
-    if key not in _THROUGHPUT_TABLES:
+    if isinstance(path, (str, os.PathLike)):
+        source = Path(path).resolve()
+        stat = source.stat()
+        key, stamp = str(source), (stat.st_mtime_ns, stat.st_size)
+    else:
         # A packaged table may be a resource in an archive, which has
-        # `read_text` but is not a path.
-        content = (path if hasattr(path, "read_text") else Path(path)).read_text()
+        # `read_text` but is not a file to look up.
+        source, key, stamp = path, str(path), None
+    held = _THROUGHPUT_TABLES.get(key)
+    if held is None or held[0] != stamp:
+        content = source.read_text()
         # The header is every line before the data, not a fixed count. A line
         # that is not two numbers once the data has begun is an error.
         data = []
@@ -550,8 +565,9 @@ def _load_throughput_table(path) -> tuple[u.Quantity, np.ndarray]:
         tr = arr[:, 1]
         wl.flags.writeable = False
         tr.flags.writeable = False
-        _THROUGHPUT_TABLES[key] = (wl, tr)
-    return _THROUGHPUT_TABLES[key]
+        held = (stamp, (wl, tr))
+        _THROUGHPUT_TABLES[key] = held
+    return held[1]
 
 
 def _interp_tr(wavelength_nm, wl_tab: np.ndarray, tr_tab: np.ndarray) -> float | np.ndarray:
@@ -568,19 +584,32 @@ def _interp_tr(wavelength_nm, wl_tab: np.ndarray, tr_tab: np.ndarray) -> float |
     return float(out) if np.ndim(out) == 0 else out
 
 
-def check_pinhole_lists(sizes: list, positions: list, spectral: list) -> tuple[list, list]:
+def _table_value(table, wavelength: u.Quantity) -> float | np.ndarray:
+    """Value of the throughput `table` at `wavelength`, NaN outside its wavelengths."""
+    wavelength_nm = wavelength.to_value(u.nm)
+    wl_tab, values = _load_throughput_table(table)
+    return _interp_tr(wavelength_nm, wl_tab, values)
+
+
+def check_pinhole_lists(sizes: list, positions: list, spectral: list,
+                        wavelengths: list = ()) -> tuple[list, list]:
     """
     Check the paired pinhole lists and return the positions as floats.
 
     Used for both configuration files and a directly built `Simulation`.
+    Warns with a FutureWarning if `spectral` is given.
 
     Parameters
     ----------
     sizes, positions : list
         Pinhole diameters and positions along the slit, one per pinhole.
     spectral : list
-        Positions along the spectral axis, one per pinhole, or empty to put
-        every pinhole at the centre of the spectral window.
+        Positions along the spectral axis, one per pinhole, as fractions of
+        the observed line's own window, or empty.
+    wavelengths : list, optional
+        Wavelength at each pinhole, one per pinhole, or empty. It cannot be
+        given with `spectral`. With neither, every pinhole is at the middle
+        of the spectral window. Default empty.
 
     Returns
     -------
@@ -594,23 +623,47 @@ def check_pinhole_lists(sizes: list, positions: list, spectral: list) -> tuple[l
             f"per pinhole, so they must have the same length. Got "
             f"{len(sizes)} size(s) and {len(positions)} position(s)."
         )
+    if len(spectral) and len(wavelengths):
+        raise ValueError(
+            "pinhole_positions_spectral and pinhole_wavelengths both place the pinholes "
+            "along the spectral axis, so give only one of them. pinhole_wavelengths places "
+            "each pinhole by its wavelength, the same for every line observed."
+        )
     if spectral and len(spectral) != len(sizes):
         raise ValueError(
             f"pinhole_positions_spectral, when given, must have the same "
             f"length as pinhole_sizes. Got {len(spectral)} spectral "
             f"position(s) and {len(sizes)} size(s)."
         )
-    return (_fractions(positions, "pinhole_positions"),
-            _fractions(spectral, "pinhole_positions_spectral"))
+    if len(wavelengths) and len(wavelengths) != len(sizes):
+        raise ValueError(
+            f"pinhole_wavelengths, when given, must have the same length as "
+            f"pinhole_sizes. Got {len(wavelengths)} wavelength(s) and {len(sizes)} size(s)."
+        )
+    for idx, wavelength in enumerate(wavelengths):
+        if not (isinstance(wavelength, u.Quantity) and wavelength.isscalar
+                and wavelength.unit.is_equivalent(u.AA)
+                and np.isfinite(wavelength.value) and wavelength.value > 0):
+            raise ValueError(f"pinhole_wavelengths[{idx}] must be a wavelength, such as "
+                             f"195.119 Angstrom; got {wavelength!r}.")
+    checked = (_fractions(positions, "pinhole_positions"),
+               _fractions(spectral, "pinhole_positions_spectral"))
+    if spectral:
+        from .deprecated import _warn
+        _warn("pinhole_positions_spectral",
+              "it is a fraction of the observed line's own spectral window, not of the "
+              "detector, so it puts a pinhole at the same place next to every line. Give "
+              "pinhole_wavelengths instead, the wavelength at each pinhole.")
+    return checked
 
 
 def _fractions(values: list, name: str) -> list:
     """`values` as floats, refusing any outside [0, 1].
 
-    Both position lists are fractions of the way across the detector, and a
-    value outside would put the pinhole off it without a warning. Converting
-    also stops a quoted YAML value such as '0.3' reaching the diffraction
-    code as a string.
+    Both position lists are fractions, of the slit or of the spectral
+    window, and a value outside would put the pinhole off it without a
+    warning. Converting also stops a quoted YAML value such as '0.3'
+    reaching the diffraction code as a string.
     """
     out = []
     for idx, value in enumerate(values):
@@ -618,13 +671,13 @@ def _fractions(values: list, name: str) -> list:
             as_float = float(value)
         except (TypeError, ValueError):
             raise ValueError(
-                f"{name}[{idx}] is {value!r}. Positions are a plain fraction "
-                f"of the detector, so they carry no units."
+                f"{name}[{idx}] is {value!r}. Positions are a plain fraction, "
+                f"so they carry no units."
             ) from None
         if not 0.0 <= as_float <= 1.0:
             raise ValueError(
                 f"{name}[{idx}] is {as_float}. Positions are a fraction of the "
-                f"way across the detector and must lie in [0, 1]."
+                f"way across and must lie in [0, 1]."
             )
         out.append(as_float)
     return out
@@ -651,6 +704,9 @@ _SCAN_SOURCE = ("SOLC-EUVST-MSSL-RS-0002 v2.0 for the range. The read-out times 
                 "overscan")
 _CTE_SOURCE = ("Not recorded. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1 requires more than "
                "0.999993; SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, gives 0.99999 as typical")
+_PAIR_ENERGY_SOURCE = ("Scholze et al. (1998), J. Appl. Phys. 84, 2926, for photons of 50 to "
+                       "1500 eV; slope of -0.0131 per cent per K from Lowe and Sareen (2007), "
+                       "Nucl. Instrum. Methods A 576, 367")
 _NOT_RECORDED = "Not recorded"
 _LW_SPEC = "SSD-SPC-ET004, Table 2"
 _LW_BUDGET = "RSC-2022035, Sensitivity Budget (29 May 2026), current best estimate"
@@ -831,7 +887,7 @@ class Detector_SWC:
     pair_energy_300k, pair_energy_slope : u.Quantity or None
         Energy to free one electron-hole pair at 300 K, and its change per
         kelvin, which set the electrons each photon frees. Default None, for
-        the material's in :data:`DETECTOR_MATERIALS` (3.71 eV and -0.0006 eV
+        the material's in :data:`DETECTOR_MATERIALS` (3.66 eV and -0.00048 eV
         per kelvin for silicon).
     dispersion : tuple of float
         Wavelength in Angstrom against position along the dispersion in mm
@@ -950,10 +1006,10 @@ class Detector_SWC:
         metadata={"source": _NOT_RECORDED})
     pair_energy_300k: u.Quantity | None = field(
         default=None, kw_only=True,
-        metadata={"source": _NOT_RECORDED, "unit": "eV"})
+        metadata={"source": _PAIR_ENERGY_SOURCE, "unit": "eV"})
     pair_energy_slope: u.Quantity | None = field(
         default=None, kw_only=True,
-        metadata={"source": _NOT_RECORDED, "unit": "eV per K"})
+        metadata={"source": _PAIR_ENERGY_SOURCE, "unit": "eV per K"})
     # SW focal plane, modelled by eclipse.readout.
     dispersion: tuple = field(
         default=DISPERSION_COEFFICIENTS, kw_only=True,
@@ -1066,8 +1122,10 @@ class Detector_EIS:
     gain_e_per_dn: u.Quantity = field(
         default=6.3 * u.electron / u.DN,
         metadata={"source": _NOT_RECORDED, "unit": "electrons per DN"})
-    max_dn: u.Quantity = field(default=65535 * u.DN / u.pixel,
-                               metadata={"source": _NOT_RECORDED, "unit": "DN"})
+    max_dn: u.Quantity = field(
+        default=16383 * u.DN / u.pixel,
+        metadata={"source": "eis_prep in SolarSoft, which marks 16383 DN, the top of EIS's "
+                            "14-bit range, as saturated", "unit": "DN"})
     pix_size: u.Quantity = field(default=(13.5 * u.um).cgs / u.pixel,
                                  metadata={"source": _NOT_RECORDED, "unit": "micron"})
     wvl_res: u.Quantity = field(default=(22.3 * u.mAA).cgs / u.pixel,
@@ -1299,12 +1357,11 @@ class Telescope_EUVST:
             `(n, 2)` start and end of each open stretch, along the slit from
             its centre, in increasing order.
         """
-        widths = [0.2, 0.4, 0.8, 1.6]
         width = u.Quantity(slit_width).to_value(u.arcsec)
-        if width not in widths:
+        if width not in _SWC_SLIT_WIDTHS:
             raise ValueError(f"The fiducials are known for the 0.2, 0.4, 0.8 and 1.6 arcsec "
                              f"slits, not {slit_width}.")
-        length = self.fiducial_lengths[widths.index(width)].to_value(u.arcsec)
+        length = self.fiducial_lengths[_SWC_SLIT_WIDTHS.index(width)].to_value(u.arcsec)
         centres = np.sort([c.to_value(u.arcsec) for c in self.fiducial_centres])
         half = self.slit_length.to_value(u.arcsec) / 2
         edges = np.concatenate([[-half], np.ravel(np.column_stack(
@@ -1331,9 +1388,7 @@ class Telescope_EUVST:
             Reflectance, one value or one per wavelength. NaN outside the
             table's wavelengths.
         """
-        wl_nm = wl0.to_value(u.nm)
-        wl_pm, eff_pm = _load_throughput_table(self.pm_table)
-        return _interp_tr(wl_nm, wl_pm, eff_pm)
+        return _table_value(self.pm_table, wl0)
 
     def grating_efficiency(self, wl0: u.Quantity) -> float | np.ndarray:
         """
@@ -1350,9 +1405,7 @@ class Telescope_EUVST:
             Efficiency, one value or one per wavelength. NaN outside the
             table's wavelengths.
         """
-        wl_nm = wl0.to_value(u.nm)
-        wl_grat, eff_grat = _load_throughput_table(self.grating_table)
-        return _interp_tr(wl_nm, wl_grat, eff_grat)
+        return _table_value(self.grating_table, wl0)
 
     def microroughness_efficiency(self, wl0: u.Quantity) -> float | np.ndarray:
         """
@@ -2118,7 +2171,15 @@ class Simulation:
         Position of each pinhole along the slit, as a fraction from 0 to 1.
     pinhole_positions_spectral : list of float
         Position of each pinhole along the spectral axis, as a fraction from
-        0 to 1. Default empty, for the middle.
+        0 to 1 of the observed line's own spectral window, not of the
+        detector, so a pinhole is at the same place next to every line.
+        Deprecated, use `pinhole_wavelengths`. Default empty.
+    pinhole_wavelengths : list of u.Quantity
+        Wavelength at each pinhole, which places it on the SW focal plane
+        where light of that wavelength lands, at the slit centre. It decides
+        which lines a pinhole contaminates. Not with
+        `pinhole_positions_spectral`. With neither, every pinhole is at the
+        middle of the spectral window. Default empty. Keyword only.
     pinhole_visible_wavelength : u.Quantity
         Wavelength of the visible light through the pinholes, which sets its
         diffraction. Default 600 nm. Keyword only.
@@ -2159,11 +2220,11 @@ class Simulation:
     enable_pinholes: bool = False
     pinhole_sizes: List[u.Quantity] = field(default_factory=list)
     pinhole_positions: List[float] = field(default_factory=list)
-    # A fraction of the detector width. On a slit-scan spectrograph it decides
-    # which lines a pinhole contaminates.
+    # A fraction of the observed line's own window, so the same for every line.
     pinhole_positions_spectral: List[float] = field(default_factory=list)
     pinhole_visible_wavelength: u.Quantity = field(
         default=600.0 * u.nm, kw_only=True, metadata={"source": _NOT_RECORDED, "unit": "nm"})
+    pinhole_wavelengths: List[u.Quantity] = field(default_factory=list, kw_only=True)
 
     @property
     def slit_scan_step(self) -> u.Quantity:
@@ -2183,7 +2244,7 @@ class Simulation:
         # EIS also has 40 and 266 arcsec slots, which ECLIPSE does not model.
         allowed_slits = {
             "EIS": [1, 2],
-            "SWC": [0.2, 0.4, 0.8, 1.6],
+            "SWC": _SWC_SLIT_WIDTHS,
         }
         inst = self.instrument.upper()
         slit_val = self.slit_width.to_value(u.arcsec)
@@ -2229,6 +2290,7 @@ class Simulation:
         # The pinhole lists are zipped, so a length mismatch would drop
         # pinholes. Checked here as well as in main(), as a Simulation can be
         # built directly.
+        self.pinhole_wavelengths = list(self.pinhole_wavelengths)
         self.pinhole_positions, self.pinhole_positions_spectral = check_pinhole_lists(
             self.pinhole_sizes, self.pinhole_positions,
-            self.pinhole_positions_spectral)
+            self.pinhole_positions_spectral, self.pinhole_wavelengths)

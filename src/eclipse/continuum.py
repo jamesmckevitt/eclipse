@@ -170,6 +170,28 @@ def _beyond_the_rates(error: ValueError) -> bool:
     return "interpolation range" in str(error)
 
 
+def _first_temperature_beyond_the_rates(name, temperature: u.Quantity, abundance: str,
+                                        ion_kwargs: dict, probe) -> Optional[int]:
+    """
+    Index of the first of `temperature` beyond the rates CHIANTI tabulates, or None.
+
+    The ion `name` is made at each temperature on its own and passed to
+    `probe`, until fiasco stops there. A ValueError for any other reason is
+    raised.
+    """
+    import fiasco
+
+    for index, one_temperature in enumerate(temperature):
+        one = fiasco.Ion(name, one_temperature[np.newaxis], abundance=abundance, **ion_kwargs)
+        try:
+            probe(one)
+        except ValueError as error:
+            if not _beyond_the_rates(error):
+                raise
+            return index
+    return None
+
+
 def _two_photon(ion, wavelength, density, unit, single_ion: list, ion_kwargs: dict,
                 abundance: str) -> np.ndarray:
     """
@@ -201,17 +223,9 @@ def _two_photon(ion, wavelength, density, unit, single_ion: list, ion_kwargs: di
             if not _beyond_the_rates(error) or len(ions) > 1:
                 raise
         # First temperature beyond the rates, found once.
-        first = None
-        for index, temperature in enumerate(ion.temperature):
-            one = fiasco.Ion(ion.ion_name, temperature[np.newaxis], abundance=abundance,
-                             **ion_kwargs)
-            try:
-                one.two_photon(wavelength, one_density)
-            except ValueError as error:
-                if not _beyond_the_rates(error):
-                    raise
-                first = index
-                break
+        first = _first_temperature_beyond_the_rates(
+            ion.ion_name, ion.temperature, abundance, ion_kwargs,
+            lambda one: one.two_photon(wavelength, one_density))
         if first is None:
             raise RuntimeError(f"fiasco could not work out the two-photon emission of "
                                f"{ion.ion_name} at its temperatures together, but could at "

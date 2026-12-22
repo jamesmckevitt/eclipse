@@ -1,8 +1,8 @@
 # Instrument sources
 
-Each instrument setting's default and the document it comes from. [Run file settings](run-file-settings.md) describes the settings.
+This page gives the default of each instrument setting, and the document it comes from. The settings themselves are described in [Run file settings](run-file-settings.md).
 
-RSC numbers are SOLAR-C documents, SOLC-EUVST-MSSL numbers are the SW camera's, and TASI-SCE-SSS-0001 and EUVST-CNR-REQ-001 are the slit assembly's requirements. RSC-2022021C is the optical design summary of March 2025, for design version 20230909.
+RSC numbers are SOLAR-C documents, and SOLC-EUVST-MSSL numbers are documents of the SW camera. TASI-SCE-SSS-0001 and EUVST-CNR-REQ-001 are the requirements of the slit assembly. RSC-2022021C is the optical design summary of March 2025, for design version 20230909.
 
 ## EUVST telescope and optics
 
@@ -62,7 +62,7 @@ RSC numbers are SOLAR-C documents, SOLC-EUVST-MSSL numbers are the SW camera's, 
 
 ## EUVST-SW focal plane
 
-Used by [full-CCD frames](../observe/full-ccd-frames.md); a run uses them only at their defaults.
+These settings are used by [full-CCD frames](../observe/full-ccd-frames.md). A run uses them only at their defaults.
 
 <!-- SWC settings: sources and plain defaults are written by tools/update_instrument_sources.py; see CONTRIBUTING.md -->
 
@@ -81,7 +81,7 @@ Used by [full-CCD frames](../observe/full-ccd-frames.md); a run uses them only a
 | Setting | Default | Source |
 | --- | --- | --- |
 | `detector.fano_factor` | 0.115, for silicon | Not recorded |
-| `detector.pair_energy_300k`, `detector.pair_energy_slope` | 3.71 eV and -0.0006 eV per K, for silicon | Not recorded |
+| `detector.pair_energy_300k`, `detector.pair_energy_slope` | 3.66 eV and -0.00048 eV per K, for silicon | Scholze et al. (1998), J. Appl. Phys. 84, 2926, for photons of 50 to 1500 eV; slope of -0.0131 per cent per K from Lowe and Sareen (2007), Nucl. Instrum. Methods A 576, 367 |
 | `filter.visible_decade_thickness` | 170 Angstrom, so visible light falls by a factor 10 per 170 Angstrom of aluminium, times the mesh | Not recorded |
 | `simulation.pinhole_visible_wavelength` | 600 nm | Not recorded |
 
@@ -137,4 +137,5 @@ The LW channel has settings of its own, for its telescope and its intensified AP
 | Dark current against temperature, set in the code | the 293 K value times 1.14e6 T^3 exp(-9080/T), held at its 198 K value below 198 K | MSSL test results |
 | `detector.read_noise_rms`, `detector.gain_e_per_dn`, `detector.dark_current_293k` | 5 electrons, 6.3 electrons per DN, 250 electrons per pixel per second | Not recorded |
 | `detector.wvl_res`, `detector.plate_scale_angle` | 22.3 mA per pixel, 1 arcsec per pixel | Not recorded |
-| `detector.ccd_temperature`, `detector.pix_size`, `detector.max_dn` | -60 Celsius, 13.5 micron, 65535 DN | Not recorded |
+| `detector.max_dn` | 16383 DN | eis_prep in SolarSoft, which marks 16383 DN, the top of EIS's 14-bit range, as saturated |
+| `detector.ccd_temperature`, `detector.pix_size` | -60 Celsius, 13.5 micron | Not recorded |

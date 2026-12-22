@@ -110,6 +110,35 @@ def test_a_slip_in_a_tables_data_is_refused_not_skipped(tmp_path):
         _load_throughput_table(tmp_path / "word.dat")
 
 
+def test_a_table_edited_in_place_is_read_again_and_an_unchanged_one_is_not(tmp_path):
+    """A trial grating efficiency written over the table in one session is the one used."""
+    import os
+
+    table = tmp_path / "grating.dat"
+    table.write_text("# efficiency\n17.0 0.097\n17.4 0.110\n")
+    first = _load_throughput_table(table)
+    assert _load_throughput_table(str(table)) is first
+    # The same number of characters, so only the modification time tells. It is
+    # set a second on, as a filesystem may keep times to the second.
+    before = table.stat()
+    table.write_text("# efficiency\n17.0 0.197\n17.4 0.210\n")
+    os.utime(table, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+    assert _load_throughput_table(table)[1].tolist() == [0.197, 0.210]
+    telescope = Telescope_EUVST(grating_table=table)
+    assert telescope.grating_efficiency(172.0 * u.AA) == pytest.approx(0.2035)
+
+
+def test_a_relative_table_path_is_the_file_it_names_from_the_current_directory(
+        tmp_path, monkeypatch):
+    for name, value in (("one", "0.097"), ("two", "0.197")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "mirror.dat").write_text(f"17.0 {value}\n17.4 {value}\n")
+    monkeypatch.chdir(tmp_path / "one")
+    assert _load_throughput_table("mirror.dat")[1].tolist() == [0.097, 0.097]
+    monkeypatch.chdir(tmp_path / "two")
+    assert _load_throughput_table("mirror.dat")[1].tolist() == [0.197, 0.197]
+
+
 @pytest.mark.parametrize("row", ["17.2 10.3", "17.2 -0.1", "17.2 nan", "17.2 inf", "0 0.103",
                                  "-17.2 0.103", "nan 0.103"])
 def test_a_table_row_out_of_range_is_refused(tmp_path, row):

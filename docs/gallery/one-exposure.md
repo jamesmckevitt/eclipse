@@ -1,6 +1,6 @@
 # One exposure
 
-A single line in one simulated exposure, with noise, and a Gaussian fitted to it.
+This example simulates one exposure of a single line, with noise, and fits a Gaussian to it.
 
 ```python
 --8<-- "docs/gallery/one_exposure.py"

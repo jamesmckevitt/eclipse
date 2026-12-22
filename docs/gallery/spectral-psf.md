@@ -1,6 +1,6 @@
 # Spectral PSF
 
-The width of a line from the spectral PSF alone, for each slit.
+This example plots the width of a line from the spectral PSF alone, for each slit.
 
 ```python
 --8<-- "docs/gallery/spectral_psf.py"

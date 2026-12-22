@@ -36,6 +36,7 @@ import warnings
 from functools import lru_cache
 from importlib.resources import as_file, files
 
+import astropy.units as u
 import numpy as np
 from astropy.time import Time
 from scipy.interpolate import CubicSpline
@@ -107,14 +108,6 @@ def _parse_date(date_str: str) -> _datetime:
         # EIS dates are UTC.
         return parsed.replace(tzinfo=_tz.utc)
     return parsed.astimezone(_tz.utc)
-
-
-def _date_to_year_fraction(date_str: str) -> float:
-    """Decimal year of an ISO date string."""
-    dt = _parse_date(date_str)
-    start = _datetime(dt.year, 1, 1, tzinfo=_tz.utc)
-    end = _datetime(dt.year + 1, 1, 1, tzinfo=_tz.utc)
-    return dt.year + (dt - start).total_seconds() / (end - start).total_seconds()
 
 
 # ---------------------------------------------------------------------------
@@ -411,7 +404,6 @@ def _dz2025_reference(date_str: str, band: str) -> tuple[np.ndarray, np.ndarray]
     table = _dz2025_table()
     ref_wave = table[f"{band}_wave"]
     ref_area = table[f"{band}_ea"]
-    year_fr = table["year_fr"]
 
     # The fit covers 2007-2022. Outside it the end value is held, as in
     # interpol_eis_ea.pro, and effective_area warns as that routine does.
@@ -514,8 +506,9 @@ def effective_area(wavelengths_aa, date=None, method="ground") -> np.ndarray:
 
     Parameters
     ----------
-    wavelengths_aa : array_like
-        Wavelengths in Angstrom, in either or both EIS bands.
+    wavelengths_aa : array_like or u.Quantity
+        Wavelengths in Angstrom, or a Quantity of wavelength in any unit, in
+        either or both EIS bands.
     date : str or datetime or astropy.time.Time, optional
         Observation date, needed by every calibration but `"ground"`.
     method : str, optional
@@ -542,6 +535,8 @@ def effective_area(wavelengths_aa, date=None, method="ground") -> np.ndarray:
     else:
         date_str = normalise_date(date)
 
+    if isinstance(wavelengths_aa, u.Quantity):
+        wavelengths_aa = wavelengths_aa.to_value(u.AA)
     wavelengths = np.atleast_1d(np.asarray(wavelengths_aa, dtype=np.float64))
     out = np.full(wavelengths.shape, np.nan, dtype=np.float64)
 

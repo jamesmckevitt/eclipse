@@ -9,7 +9,7 @@ authors:
     affiliation: "Mullard Space Science Laboratory, University College London"
 license: BSD-3-Clause
 repository-code: "https://github.com/jamesmckevitt/eclipse"
-url: "https://solarc-eclipse.readthedocs.io"
+url: "https://eclipse.readthedocs.io"
 doi: 10.5281/zenodo.17543844
 keywords:
   - solar physics

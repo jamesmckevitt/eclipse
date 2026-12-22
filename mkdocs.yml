@@ -81,6 +81,7 @@ extra_javascript:
   - javascripts/guide3.js
   - javascripts/route.js
   - javascripts/zoom.js
+  - javascripts/versions.js
 
 markdown_extensions:
   - admonition

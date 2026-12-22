@@ -1,6 +1,6 @@
 # Throughput of each part
 
-The fraction of light each part of the telescope passes on.
+This example plots the fraction of light that each part of the telescope passes on.
 
 ```python
 --8<-- "docs/gallery/throughput.py"

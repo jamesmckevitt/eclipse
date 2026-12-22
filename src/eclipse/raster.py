@@ -11,6 +11,7 @@ slit position.
 
 from __future__ import annotations
 
+import os
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,7 +24,7 @@ import psutil
 from astropy.wcs import WCS
 from ndcube import NDCube
 
-from .atmosphere import (Atmosphere, electron_density_from_protons, read_atmosphere,
+from .atmosphere import (_edge_tolerance, electron_density_from_protons, read_atmosphere,
                          read_edges, read_time, require_mass_per_electron)
 from .data_processing import sum_line_cubes
 from .synthesis import (
@@ -430,25 +431,73 @@ STRIP_BYTES = 2**30
 COLUMN_CACHE_SHARE = 0.25
 
 
+def _cgroup_memory_limit(proc_cgroup: str = "/proc/self/cgroup",
+                         root: str = "/sys/fs/cgroup") -> Optional[int]:
+    """
+    Smallest memory limit of this process's cgroup and those above it, or None.
+
+    A job's limit is on its own cgroup, named in `proc_cgroup`, not on the
+    root, which a scheduler such as Slurm leaves unlimited. Both cgroup v2
+    (`memory.max`) and v1 (`memory.limit_in_bytes` under the memory
+    controller) are read, walking from the process's cgroup up to `root`.
+    """
+    try:
+        lines = Path(proc_cgroup).read_text().splitlines()
+    except OSError:
+        return None
+    limits = []
+    for line in lines:
+        parts = line.split(":", 2)
+        if len(parts) != 3:
+            continue
+        _, controllers, path = parts
+        if controllers == "":
+            base, name = Path(root), "memory.max"
+        elif "memory" in controllers.split(","):
+            base, name = Path(root) / "memory", "memory.limit_in_bytes"
+        else:
+            continue
+        # A cgroup namespace can show a path above its own root, such as
+        # /../.., where there is nothing to read.
+        directory = Path(os.path.normpath(base / path.lstrip("/")))
+        if directory != base and base not in directory.parents:
+            continue
+        while True:
+            try:
+                value = (directory / name).read_text().strip()
+            except OSError:
+                value = ""
+            if value.isdigit():
+                limits.append(int(value))
+            if directory == base:
+                break
+            directory = directory.parent
+    return min(limits) if limits else None
+
+
 def _memory_for_this_process() -> int:
     """
     Bytes of memory this process may use.
 
     The machine's memory, or the job's limit if lower, shared between the
-    MPI ranks.
+    MPI ranks. The job's limit is that of its cgroup, as Slurm sets, or the
+    limit on the process's address space, as SGE sets for a memory request.
     """
     from .utils import _get_mpi_info
 
     memory = psutil.virtual_memory().total
-    # Job memory limit, from cgroup v2 or v1.
-    for limit in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
-        try:
-            value = Path(limit).read_text().strip()
-        except OSError:
-            continue
-        if value.isdigit():
-            memory = min(memory, int(value))
-            break
+    cgroup = _cgroup_memory_limit()
+    if cgroup is not None:
+        memory = min(memory, cgroup)
+    try:
+        import resource
+    except ImportError:
+        # Windows has no limit on the address space to read.
+        resource = None
+    if resource is not None:
+        address_space = resource.getrlimit(resource.RLIMIT_AS)[0]
+        if address_space != resource.RLIM_INFINITY:
+            memory = min(memory, address_space)
     return memory // max(1, _get_mpi_info()[2])
 
 
@@ -564,8 +613,8 @@ class _SlitRaster:
         high = position.to_value(u.Mm) + width / 2
         # Keep rounding at a slit edge on a cell boundary from pulling in the
         # next cell or reaching past the box. A column counts only when more
-        # than a millionth of a cell is under the slit.
-        tolerance = 1e-6 * np.diff(edges).min()
+        # of it than rounding is under the slit.
+        tolerance = _edge_tolerance(edges, self.series.x_edges.dtype)
         if low < edges[0] - tolerance or high > edges[-1] + tolerance:
             where = (f"{edges[0] - low:.3g} Mm below it" if low < edges[0] - tolerance
                      else f"{high - edges[-1]:.3g} Mm beyond it")
@@ -788,6 +837,11 @@ class RasterSynthesiser(_SlitRaster):
             for name, info in goft.items():
                 parts = [info["g_tn"], self.goft[name]["g_tn"]]
                 self.goft[name]["g_tn"] = np.concatenate(parts if below else parts[::-1])
+                # The transitions summed into a line do not depend on density.
+                if "blend" in info:
+                    blend = self.goft[name]["blend"]
+                    parts = [info["blend"]["g_tn"], blend["g_tn"]]
+                    blend["g_tn"] = np.concatenate(parts if below else parts[::-1], axis=1)
             parts = [logN_grid, self.logN_grid]
             self.logN_grid = np.concatenate(parts if below else parts[::-1])
             self._density_points = (min(first, self._density_points[0]),

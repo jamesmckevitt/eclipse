@@ -1,6 +1,6 @@
 # Velocity precision
 
-How precisely the Doppler velocity of a single line is measured, from many simulated exposures of it, each with new noise.
+This example finds how precisely the Doppler velocity of a single line is measured. It simulates many exposures of the line, each with new noise.
 
 ```python
 --8<-- "docs/gallery/velocity_precision.py"

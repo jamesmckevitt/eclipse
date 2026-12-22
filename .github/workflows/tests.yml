@@ -107,21 +107,26 @@ jobs:
           path: ~/.fiasco/chianti_dbase.h5
           key: ${{ steps.database.outputs.key }}
 
-      # Downloaded over HTTPS, which the CHIANTI server gives though fiasco asks
-      # for HTTP, and each file checked against the hashes fiasco keeps for the
-      # release before it goes into the database.
+      # CHIANTI keeps its releases on Zenodo. fiasco 0.9.0 asks for the old
+      # address, so the release is taken from Zenodo instead. Each file is checked
+      # against the hashes fiasco keeps for the release before it goes into the
+      # database.
       - name: Build the database
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           python - <<'PY'
           import fiasco
+          from astropy.utils.data import conf
           from fiasco.util import check_database
           from fiasco.util.setup_db import _get_chianti_dbase_url
 
           url = _get_chianti_dbase_url()
-          if not url.startswith(("http://", "https://")):
+          if url.endswith("chiantidatabase.org/CHIANTI_11.0.2_database.tar.gz"):
+              url = "https://zenodo.org/records/25105774/files/CHIANTI_11.0.2_database.tar.gz"
+          if not url.startswith("https://zenodo.org/"):
               raise SystemExit(f"Unexpected CHIANTI database URL: {url}")
-          url = "https://" + url.split("://", 1)[1]
+          # Zenodo can take most of a minute to start sending the file.
+          conf.remote_timeout = 300
           check_database(fiasco.defaults["hdf5_dbase_root"], ask_before=False,
                          ascii_dbase_url=url, check_hash=True)
           PY

@@ -4,15 +4,15 @@ Instrument runs from a configuration file.
 
 from __future__ import annotations
 import argparse
+import contextlib
+import io
+import math
 import os
 import sys
 import warnings
 from itertools import product as itertools_product
 from pathlib import Path
-import yaml
 import astropy.units as u
-import gzip
-import h5py
 
 from .config import (AluminiumFilter, Detector_SWC, Detector_EIS, Detector_LW,
                      Telescope_EUVST, Telescope_EIS, Telescope_EUVST_LW, Simulation,
@@ -34,9 +34,9 @@ from .pinhole_diffraction import _pinholes_on
 from .radiometric import (across_slit_fwhm, spectral_optics_fwhm, spectral_psf_fwhm,
                           spectral_psf_margin)
 from .utils import (
-    parse_yaml_input, ensure_list, set_debug_mode, debug_break, debug_on_error,
+    parse_yaml_input, ensure_list, set_debug_mode, debug_on_error,
     deduplicate_list, get_git_commit_id, _get_software_version,
-    _parse_section, _params_to_key, _extract_config_params, _SECTION_LIST_FIELDS,
+    _parse_section, _params_to_key, _extract_config_params,
     rebin_slit_offchip, check_config_keys, load_yaml_config,
 )
 import dataclasses
@@ -49,7 +49,7 @@ _TOP_LEVEL_KEYS = {
     "uniform_intensity", "rest_wavelength", "thermal_width",
     "synthesis_file", "reference_line",
     "atmosphere_series", "synthesis_series", "synthesis", "raster",
-    "pinhole_sizes", "pinhole_positions", "pinhole_positions_spectral",
+    "pinhole_sizes", "pinhole_positions", "pinhole_positions_spectral", "pinhole_wavelengths",
     "offchip_bin_slit", "fit_signals",
     "simulation", "detector", "telescope", "filter", "fitting",
 }
@@ -61,6 +61,12 @@ _SYNTHESIS_KEYS = {"lines", "abundance", "vel_res", "vel_lim", "crop_y", "crop_z
                    "precision", "mass_per_electron", "hdf5_dbase_root", "n_workers",
                    "goft_temperature_chunk"}
 _RASTER_KEYS = {"start", "steps", "step", "repeats", "cadence", "centre", "direction"}
+
+# Simulation settings a run sets to the dataclass default when the config
+# leaves them out, so every combination has them.
+_SIM_DEFAULTED = ("slit_width", "expos", "vis_sl", "psf", "psf_boundary", "spectral_psf",
+                  "slit_mask", "focal_plane_dispersion", "noise", "readout_dark_current",
+                  "enable_pinholes")
 
 # Under MPI, a copy of a non-root rank's original stderr, taken before its
 # output is silenced.
@@ -192,8 +198,8 @@ def _check_lw_config(det_fixed: dict, det_sweep: dict, tel_fixed: dict, tel_swee
         raise ValueError(
             "Pinhole effects are not supported for LW: the pinholes are holes in the SW "
             "filter. Remove enable_pinholes, pinhole_sizes, pinhole_positions, "
-            "pinhole_positions_spectral and pinhole_visible_wavelength, or run this "
-            "config against SWC.")
+            "pinhole_positions_spectral, pinhole_wavelengths and "
+            "pinhole_visible_wavelength, or run this config against SWC.")
 
 
 def _check_lw_sections(config: dict) -> None:
@@ -489,7 +495,8 @@ def _parse_pinhole_config(config: dict) -> tuple:
     Returns
     -------
     tuple
-        `(pinhole_sizes, pinhole_positions, pinhole_positions_spectral)`.
+        `(pinhole_sizes, pinhole_positions, pinhole_positions_spectral,
+        pinhole_wavelengths)`.
     """
     pinhole_sizes = []
     pinhole_positions = []
@@ -498,17 +505,22 @@ def _parse_pinhole_config(config: dict) -> tuple:
     if "pinhole_positions" in config:
         pinhole_positions = ensure_list(config["pinhole_positions"])
 
-    # Fractions of the detector's spectral width, one per pinhole; by default
-    # the centre of the spectral window.
+    # Fractions of the observed line's own spectral window, one per pinhole.
     pinhole_positions_spectral = []
     if "pinhole_positions_spectral" in config:
         pinhole_positions_spectral = ensure_list(
             config["pinhole_positions_spectral"])
 
-    pinhole_positions, pinhole_positions_spectral = check_pinhole_lists(
-        pinhole_sizes, pinhole_positions, pinhole_positions_spectral)
+    # The wavelength at each pinhole. Without either list, every pinhole is
+    # at the middle of the spectral window.
+    pinhole_wavelengths = []
+    if "pinhole_wavelengths" in config:
+        pinhole_wavelengths = ensure_list(parse_yaml_input(config["pinhole_wavelengths"]))
 
-    return pinhole_sizes, pinhole_positions, pinhole_positions_spectral
+    pinhole_positions, pinhole_positions_spectral = check_pinhole_lists(
+        pinhole_sizes, pinhole_positions, pinhole_positions_spectral, pinhole_wavelengths)
+
+    return pinhole_sizes, pinhole_positions, pinhole_positions_spectral, pinhole_wavelengths
 
 
 def _parse_fitting_config(config: dict) -> FitConfig | None:
@@ -742,6 +754,35 @@ def _observed_input(config: dict) -> tuple:
     return uniform_intensity_mode, atmosphere_series_mode, synthesis_series_mode
 
 
+def _noise_free_cubes(entries, dim_names) -> tuple:
+    """
+    Noise-free cubes keyed for the results, with the cubes seen and the combinations of each.
+
+    Each entry is one noise-free cube, as a dict of its `key` of slit width
+    and binning (with the exposure time in a time series), the `cube`, the
+    `sweep` values of the first combination to make it, as
+    `_params_to_key` gives them, the cube `seen` before the instrument (or
+    None) and the keys of its `combinations`. A swept setting that tells
+    apart cubes sharing a key, such as `detector.wvl_res`, has its value
+    added to every key, in the order of `dim_names`. Otherwise the keys are
+    those of slit width and binning alone.
+    """
+    entries = list(entries)
+    groups = {}
+    for entry in entries:
+        groups.setdefault(entry["key"], []).append(entry["sweep"])
+    # In each cube's first combination, a setting that does not change the
+    # cube still has its first value, so only one that does can differ.
+    extra = [name for name in dim_names
+             if any(len({sweep.get(name) for sweep in group}) > 1 for group in groups.values())]
+    cubes, seen, combinations = {}, {}, {}
+    for entry in entries:
+        key = entry["key"] + tuple(entry["sweep"].get(name) for name in extra)
+        cubes[key], seen[key], combinations[key] = (entry["cube"], entry["seen"],
+                                                    entry["combinations"])
+    return cubes, seen, combinations
+
+
 def _move_aside_an_older_pickle(output_file: Path) -> None:
     """
     Move aside a results pickle of the same name from an older version.
@@ -790,10 +831,31 @@ def run_config(config: dict, name: str, *, source: str | None = None,
     Path
         Results file.
     """
+    return _run_config(config, name, source=source, debug=debug)
+
+
+def _check_config(config: dict, source: str, *, synthesis_made: bool = True) -> None:
+    """
+    Check a configuration's settings as `run_config` does, without observing.
+
+    The configuration objects of every combination are built, so a value
+    the observation would refuse is refused now. With `synthesis_made`
+    False, the `synthesis_file` is still to be made by ECLIPSE, and the
+    checks that read it wait until it is observed.
+    """
+    # The observation reports its settings and warnings when it runs.
+    with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()):
+        warnings.simplefilter("ignore")
+        _run_config(config, source, source=source, check=True, synthesis_made=synthesis_made)
+
+
+def _run_config(config: dict, name: str, *, source: str | None = None, debug: bool = False,
+                check: bool = False, synthesis_made: bool = True) -> Path | None:
+    """`run_config`, or with `check` only its checks; see `_check_config`."""
     source = name if source is None else source
     results_path = Path(f"run/result/{name}.h5")
 
-    _mpi_rank, _mpi_size = _set_up_process(debug)
+    _mpi_rank, _mpi_size = (0, 1) if check else _set_up_process(debug)
 
     instrument, n_iter, ncpu = _top_level_settings(config, source, _mpi_rank, _mpi_size)
 
@@ -848,6 +910,11 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         print(f"  Intensity: {uniform_intensity}")
         print(f"  Rest wavelength: {uniform_rest_wavelength}")
         print(f"  Thermal width (1-sigma): {uniform_thermal_width}")
+    elif not synthesis_made:
+        # ECLIPSE writes the synthesis as a synthesis file.
+        synthesis_file = config.get("synthesis_file", DEFAULT_SYNTHESIS_FILE)
+        synthesis_is_hdf5 = True
+        reference_line = config.get("reference_line")
     else:
         synthesis_file = config.get("synthesis_file", DEFAULT_SYNTHESIS_FILE)
         # Fall back to the pickle older versions wrote when the synthesis file
@@ -883,8 +950,8 @@ def run_config(config: dict, name: str, *, source: str | None = None,
             reference_line = config.get("reference_line", DEFAULT_REFERENCE_LINE)
 
     # Pinhole config (fixed paired lists, not swept)
-    (pinhole_sizes, pinhole_positions,
-     pinhole_positions_spectral) = _parse_pinhole_config(config)
+    (pinhole_sizes, pinhole_positions, pinhole_positions_spectral,
+     pinhole_wavelengths) = _parse_pinhole_config(config)
 
     # Parse config sections
     sim_fixed, sim_sweep = _parse_section(config.get("simulation", {}), "simulation")
@@ -957,29 +1024,35 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         fil_fixed, fil_sweep = {}, {}
     if instrument == "LW":
         _check_lw_config(det_fixed, det_sweep, tel_fixed, tel_sweep, sim_fixed, sim_sweep,
-                         pinhole_sizes or pinhole_positions or pinhole_positions_spectral)
+                         pinhole_sizes or pinhole_positions or pinhole_positions_spectral
+                         or pinhole_wavelengths)
         # The band and order the observed line lands on, unless given; a
         # given one is checked against the line.
         if uniform_intensity_mode:
             line_wavelength = uniform_rest_wavelength
-        elif synthesis_series_mode or (not raster_mode and synthesis_is_hdf5):
+        elif synthesis_series_mode or (not raster_mode and synthesis_made
+                                       and synthesis_is_hdf5):
             path = series_paths[0] if synthesis_series_mode else synthesis_file
             line_wavelength = read_synthesis_layout(path, reference_line)[
                 "lines"][reference_line]["rest_wavelength"]
+        elif reference_line is None:
+            # The synthesis is not made yet, so its first line is not known.
+            line_wavelength = None
         else:
-            # An atmosphere series or a synthesis pickle: the line's name
-            # gives its wavelength.
+            # An atmosphere series, a synthesis pickle or a synthesis not made
+            # yet. The line's name gives its wavelength.
             from .synthesis import _parse_line_name
             line_wavelength = _parse_line_name(reference_line)[2] * u.AA
         hint = ("" if not uniform_intensity_mode or "rest_wavelength" in config else
                 f" rest_wavelength was left at its default, {uniform_rest_wavelength}, an SW "
                 f"line; give the LW line's.")
-        band = _lw_band_and_order(line_wavelength, det_fixed, hint)
-        det_fixed.update(band)
-        tel_fixed.update(band)
-        observed = "" if uniform_intensity_mode else f"{reference_line}, "
-        print(f"  Observing {observed}at {u.Quantity(line_wavelength).to(u.AA):.3f}, in "
-              f"{band['band']}, order {band['order']}")
+        if line_wavelength is not None:
+            band = _lw_band_and_order(line_wavelength, det_fixed, hint)
+            det_fixed.update(band)
+            tel_fixed.update(band)
+            observed = "" if uniform_intensity_mode else f"{reference_line}, "
+            print(f"  Observing {observed}at {u.Quantity(line_wavelength).to(u.AA):.3f}, in "
+                  f"{band['band']}, order {band['order']}")
     if instrument == "EIS":
         if config.get("filter"):
             warnings.warn(
@@ -1006,6 +1079,7 @@ def run_config(config: dict, name: str, *, source: str | None = None,
                 tel_sweep.pop(key, None)
         # Any pinhole key, as positions given alone would otherwise be ignored.
         if (pinhole_sizes or pinhole_positions or pinhole_positions_spectral
+                or pinhole_wavelengths
                 or sim_fixed.get("enable_pinholes")
                 or any(sim_sweep.get("enable_pinholes", []))
                 or "pinhole_visible_wavelength" in sim_fixed
@@ -1013,7 +1087,8 @@ def run_config(config: dict, name: str, *, source: str | None = None,
             raise ValueError(
                 "Pinhole effects are not supported for EIS. Remove "
                 "enable_pinholes, pinhole_sizes, pinhole_positions, "
-                "pinhole_positions_spectral and pinhole_visible_wavelength, or run this "
+                "pinhole_positions_spectral, pinhole_wavelengths and "
+                "pinhole_visible_wavelength, or run this "
                 "config against SWC."
             )
 
@@ -1079,31 +1154,17 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         print(f"Off-chip slit binning values: {offchip_bin_slits} "
               f"(ground-based, all noise per pixel before summation)")
 
-    # Apply defaults for required params not specified anywhere
-    _sim_defaults = {
-        "slit_width": 0.2 * u.arcsec,
-        "expos": 1.0 * u.s,
-        "vis_sl": 0.0 * u.photon / (u.s * u.cm**2),
-        "psf": False,
-        "psf_boundary": "replicate",
-        "spectral_psf": "quadrature",
-        "slit_mask": False,
-        "focal_plane_dispersion": False,
-        "noise": True,
-        "readout_dark_current": True,
-        "enable_pinholes": False,
-    }
-    # The LW detector's temperature has its own default, the one its dark
-    # current is specified at.
-    _det_defaults = {} if instrument == "LW" else {
-        "ccd_temperature": -60 * u.Celsius,
-    }
-    for attr, default in _sim_defaults.items():
+    # Settings not given anywhere take the dataclasses' defaults.
+    sim_defaults = {f.name: f.default for f in dataclasses.fields(Simulation)}
+    for attr in _SIM_DEFAULTED:
         if attr not in sim_fixed and attr not in sim_sweep:
-            sim_fixed[attr] = default
-    for attr, default in _det_defaults.items():
-        if attr not in det_fixed and attr not in det_sweep:
-            det_fixed[attr] = default
+            sim_fixed[attr] = sim_defaults[attr]
+    det_defaults = {f.name: f.default
+                    for f in dataclasses.fields(_INSTRUMENT_CLASSES[instrument][0])}
+    # The LW detector has an APS temperature instead, with its own default.
+    if ("ccd_temperature" in det_defaults and "ccd_temperature" not in det_fixed
+            and "ccd_temperature" not in det_sweep):
+        det_fixed["ccd_temperature"] = det_defaults["ccd_temperature"]
 
     def _swept(*attrs):
         """List of values for each simulation attribute in `attrs`: swept, or the fixed one."""
@@ -1179,78 +1240,18 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         if instrument == "SWC":
             sweep_dims[f"filter.{attr}"] = vals
 
-    dim_names = list(sweep_dims.keys())
-    dim_values = [sweep_dims[n] for n in dim_names]
-    total_combinations = 1
-    for v in dim_values:
-        total_combinations *= len(v)
+    def _dimensions():
+        """Names and values of the swept dimensions, and the number of combinations."""
+        names = list(sweep_dims)
+        values = [sweep_dims[n] for n in names]
+        return names, values, math.prod(len(v) for v in values)
 
+    dim_names, dim_values, total_combinations = _dimensions()
     print(f"\nRunning {total_combinations} parameter combination(s).")
     if sweep_dims:
         print("Swept dimensions:")
         for dim, vals in sweep_dims.items():
             print(f"  {dim}: {vals}")
-
-    # Load or create input cube
-    raster = None
-    raster_summed = {}
-    raster_cubes = {}
-    synthesis = None
-    # Metadata kept with the cubes from a single synthesis file: its dynamic
-    # mode.
-    file_meta = {}
-    if uniform_intensity_mode:
-        # A uniform intensity has no position along the slit for the
-        # fiducials to block.
-        if sim_fixed.get("slit_mask") or True in sim_sweep.get("slit_mask", []):
-            raise ValueError("simulation.slit_mask needs a scene along the slit, from a "
-                             "synthesis or an atmosphere, not a uniform intensity.")
-        cube_sim = None
-        print("\nSkipping atmosphere loading (uniform intensity mode).")
-    elif atmosphere_series_mode:
-        # The cubes are synthesised per combination in the loop, since the
-        # slit width and exposure time decide what the slit sees.
-        cube_sim = None
-        print("\nReading the atmosphere series...")
-        series = AtmosphereSeries(series_paths)
-        print(f"  {len(series)} snapshots from {series.times[0]:.3f} to {series.times[-1]:.3f}")
-        # Check the plan before computing the contribution functions, which
-        # take minutes and gigabytes.
-        RasterSynthesiser.check_plan(series, raster_plan, *_swept("slit_width", "expos"))
-        raster = RasterSynthesiser(series, synthesis_settings, reference_line=reference_line)
-    elif synthesis_series_mode:
-        # The spectra are read per combination in the loop, a strip of
-        # columns at a time, each column once.
-        cube_sim = None
-        print("\nReading the synthesis series...")
-        series = SynthesisSeries(series_paths, reference_line)
-        print(f"  {len(series)} snapshots from {series.times[0]:.3f} to {series.times[-1]:.3f}")
-        print(f"  Lines in the window of {reference_line}: {', '.join(series.lines)}")
-        SynthesisRaster.check_plan(series, raster_plan, *_swept("slit_width", "expos"))
-        raster = SynthesisRaster(series)
-    else:
-        print(f"\nLoading the synthesis from {synthesis_file}...")
-        print(f"Using '{reference_line}' as reference line for wavelength grid and metadata...")
-        if synthesis_is_hdf5:
-            # Read only the lines that reach the reference line's window and
-            # sum them on its wavelengths. The sum is resampled onto the
-            # detector grid per slit width in the loop.
-            synthesis = read_synthesis(synthesis_file, reference_line)
-            print(f"  Lines in its window: {', '.join(synthesis.lines)}")
-            if synthesis.source:
-                print(f"  Source: {synthesis.source}")
-            products = read_synthesis_products(synthesis_file, keys=("dynamic_mode",))
-            dynamic_mode_info = products.get("dynamic_mode", {"enabled": False})
-            summed_input = synthesis.summed(reference_line)
-            # Saved in the results as the spectra the instrument observed, if
-            # their wavelengths are evenly spaced so a WCS can describe them.
-            file_meta = {"dynamic_mode": dynamic_mode_info}
-            cube_sim = (synthesis.summed_cube(reference_line, summed_input, file_meta)
-                        if synthesis.evenly_spaced(reference_line) else None)
-        else:
-            cube_sim, dynamic_mode_info = load_atmosphere(synthesis_file, reference_line)
-
-        _check_dynamic_mode_synthesis(dynamic_mode_info, sweep_dims, sim_fixed)
 
     # Main sweep loop
     all_results = {}
@@ -1263,28 +1264,21 @@ def run_config(config: dict, name: str, *, source: str | None = None,
     observed_cache = {}
     # Synthesis-series raster, its metadata and its summed spectra, by sampling.
     raster_syntheses = {}
-    # Keyed by slit_width_arcsec (first match).
-    cube_reb_dict = {}
+    # Each noise-free cube the truth is fitted to, by rebin_cache key, for
+    # _noise_free_cubes.
+    noise_free = {}
 
     # Add offchip_bin_slit as a sweep dimension if needed
     if len(offchip_bin_slits) > 1:
         sweep_dims["offchip_bin_slit"] = offchip_bin_slits
-        dim_names = list(sweep_dims.keys())
-        dim_values = [sweep_dims[n] for n in dim_names]
-        total_combinations = 1
-        for v in dim_values:
-            total_combinations *= len(v)
+        dim_names, dim_values, total_combinations = _dimensions()
         print(f"\nUpdated to {total_combinations} parameter combination(s) (including offchip_bin_slit sweep).")
 
     # Each raster of a time series is observed on its own, so repeated
     # rasters, or the exposures of a sit-and-stare, are swept over.
     if raster_mode and raster_plan.repeats > 1:
         sweep_dims["raster.repeat"] = list(range(raster_plan.repeats))
-        dim_names = list(sweep_dims.keys())
-        dim_values = [sweep_dims[n] for n in dim_names]
-        total_combinations = 1
-        for v in dim_values:
-            total_combinations *= len(v)
+        dim_names, dim_values, total_combinations = _dimensions()
         print(f"\nUpdated to {total_combinations} parameter combination(s) (one per raster repeat).")
 
     def _combinations():
@@ -1333,25 +1327,26 @@ def run_config(config: dict, name: str, *, source: str | None = None,
             tel = Telescope_EIS(**tel_kwargs) if tel_kwargs else Telescope_EIS()
             det = Detector_EIS(**all_det) if all_det else Detector_EIS()
 
-        enable = all_sim.get("enable_pinholes", False)
+        enable = all_sim["enable_pinholes"]
         sim = Simulation(
             expos=all_sim["expos"],
             n_iter=n_iter,
             slit_width=all_sim["slit_width"],
             ncpu=ncpu,
             instrument=instrument,
-            vis_sl=all_sim.get("vis_sl", 0.0 * u.photon / (u.s * u.cm**2)),
-            psf=all_sim.get("psf", False),
-            psf_boundary=all_sim.get("psf_boundary", "replicate"),
-            spectral_psf=all_sim.get("spectral_psf", "quadrature"),
-            slit_mask=all_sim.get("slit_mask", False),
-            focal_plane_dispersion=all_sim.get("focal_plane_dispersion", False),
-            noise=all_sim.get("noise", True),
-            readout_dark_current=all_sim.get("readout_dark_current", True),
+            vis_sl=all_sim["vis_sl"],
+            psf=all_sim["psf"],
+            psf_boundary=all_sim["psf_boundary"],
+            spectral_psf=all_sim["spectral_psf"],
+            slit_mask=all_sim["slit_mask"],
+            focal_plane_dispersion=all_sim["focal_plane_dispersion"],
+            noise=all_sim["noise"],
+            readout_dark_current=all_sim["readout_dark_current"],
             enable_pinholes=enable,
             pinhole_sizes=pinhole_sizes if enable else [],
             pinhole_positions=pinhole_positions if enable else [],
             pinhole_positions_spectral=pinhole_positions_spectral if enable else [],
+            pinhole_wavelengths=pinhole_wavelengths if enable else [],
             pinhole_visible_wavelength=all_sim.get("pinhole_visible_wavelength",
                                                    Simulation.pinhole_visible_wavelength),
         )
@@ -1365,12 +1360,18 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         return combo, offchip, repeat, fil, tel, det, sim
 
     def _with_focal_plane_width(det, all_det):
-        """`det` with the focal plane's pixel width where the observed line lands."""
+        """
+        `det` with the focal plane's pixel width where the observed line lands.
+
+        `det` as it is if the line is not known yet.
+        """
         if "wvl_res" in all_det:
             raise ValueError("simulation.focal_plane_dispersion takes the pixels' width from "
                              "the focal plane, so detector.wvl_res would be ignored; give one "
                              "or the other.")
         wavelength = _observed_wavelength()
+        if wavelength is None:
+            return det
         low, high = det.lit_band
         if not low <= wavelength <= high:
             raise ValueError(f"simulation.focal_plane_dispersion needs the observed line on the "
@@ -1386,10 +1387,13 @@ def run_config(config: dict, name: str, *, source: str | None = None,
     observed_wavelength = []
 
     def _observed_wavelength():
-        """Rest wavelength of the line the run observes, read once."""
+        """Rest wavelength of the line the run observes, read once; None if not known yet."""
         if not observed_wavelength:
             if uniform_intensity_mode:
                 found = uniform_rest_wavelength
+            elif not (raster_mode or synthesis_made):
+                # The synthesis is not made yet, so its line is not known.
+                return None
             elif synthesis_series_mode or (not raster_mode and synthesis_is_hdf5):
                 path = series_paths[0] if synthesis_series_mode else synthesis_file
                 layout = read_synthesis_layout(path, reference_line)
@@ -1416,6 +1420,70 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         tables += [det.qe_table] if det.qe_euv is None else []
         for table in tables:
             _load_throughput_table(table)
+
+    # A uniform intensity has no position along the slit for the fiducials
+    # to block.
+    if uniform_intensity_mode and (sim_fixed.get("slit_mask")
+                                   or True in sim_sweep.get("slit_mask", [])):
+        raise ValueError("simulation.slit_mask needs a scene along the slit, from a "
+                         "synthesis or an atmosphere, not a uniform intensity.")
+    if check:
+        return None
+
+    # Load or create input cube
+    raster = None
+    raster_summed = {}
+    synthesis = None
+    # Metadata kept with the cubes from a single synthesis file: its dynamic
+    # mode.
+    file_meta = {}
+    if uniform_intensity_mode:
+        cube_sim = None
+        print("\nSkipping atmosphere loading (uniform intensity mode).")
+    elif atmosphere_series_mode:
+        # The cubes are synthesised per combination in the loop, since the
+        # slit width and exposure time decide what the slit sees.
+        cube_sim = None
+        print("\nReading the atmosphere series...")
+        series = AtmosphereSeries(series_paths)
+        print(f"  {len(series)} snapshots from {series.times[0]:.3f} to {series.times[-1]:.3f}")
+        # Check the plan before computing the contribution functions, which
+        # take minutes and gigabytes.
+        RasterSynthesiser.check_plan(series, raster_plan, *_swept("slit_width", "expos"))
+        raster = RasterSynthesiser(series, synthesis_settings, reference_line=reference_line)
+    elif synthesis_series_mode:
+        # The spectra are read per combination in the loop, a strip of
+        # columns at a time, each column once.
+        cube_sim = None
+        print("\nReading the synthesis series...")
+        series = SynthesisSeries(series_paths, reference_line)
+        print(f"  {len(series)} snapshots from {series.times[0]:.3f} to {series.times[-1]:.3f}")
+        print(f"  Lines in the window of {reference_line}: {', '.join(series.lines)}")
+        SynthesisRaster.check_plan(series, raster_plan, *_swept("slit_width", "expos"))
+        raster = SynthesisRaster(series)
+    else:
+        print(f"\nLoading the synthesis from {synthesis_file}...")
+        print(f"Using '{reference_line}' as reference line for wavelength grid and metadata...")
+        if synthesis_is_hdf5:
+            # Read only the lines that reach the reference line's window and
+            # sum them on its wavelengths. The sum is resampled onto the
+            # detector grid per slit width in the loop.
+            synthesis = read_synthesis(synthesis_file, reference_line)
+            print(f"  Lines in its window: {', '.join(synthesis.lines)}")
+            if synthesis.source:
+                print(f"  Source: {synthesis.source}")
+            products = read_synthesis_products(synthesis_file, keys=("dynamic_mode",))
+            dynamic_mode_info = products.get("dynamic_mode", {"enabled": False})
+            summed_input = synthesis.summed(reference_line)
+            # Saved in the results as the spectra the instrument observed, if
+            # their wavelengths are evenly spaced so a WCS can describe them.
+            file_meta = {"dynamic_mode": dynamic_mode_info}
+            cube_sim = (synthesis.summed_cube(reference_line, summed_input, file_meta)
+                        if synthesis.evenly_spaced(reference_line) else None)
+        else:
+            cube_sim, dynamic_mode_info = load_atmosphere(synthesis_file, reference_line)
+
+        _check_dynamic_mode_synthesis(dynamic_mode_info, sweep_dims, sim_fixed)
 
     def _check_offchip_bins(fov_along_slit):
         """Refuse an offchip_bin_slit that bins more rows than a combination's scene covers."""
@@ -1559,9 +1627,10 @@ def run_config(config: dict, name: str, *, source: str | None = None,
                         if raster_mode else (sampling_key[0], offchip_bin_slit))
             if "slit_mask" in sim_sweep or "slit_length" in tel_sweep:
                 cube_key += slit_key
-            cube_reb_dict.setdefault(cube_key, cube_reb_binned)
-            if raster_mode:
-                raster_cubes[cube_key] = raster_summed[cube_reb_key]
+            noise_free[rebin_cache_key] = {
+                "key": cube_key, "cube": cube_reb_binned, "sweep": dict(_params_to_key(combo)),
+                "seen": raster_summed[cube_reb_key] if raster_mode else None,
+                "combinations": []}
 
         cube_reb_binned, ground_truth = rebin_cache[rebin_cache_key]
 
@@ -1611,7 +1680,8 @@ def run_config(config: dict, name: str, *, source: str | None = None,
                                      pinhole_sizes=list(SIM.pinhole_sizes),
                                      pinhole_positions=list(SIM.pinhole_positions),
                                      pinhole_positions_spectral=list(
-                                         SIM.pinhole_positions_spectral))
+                                         SIM.pinhole_positions_spectral),
+                                     pinhole_wavelengths=list(SIM.pinhole_wavelengths))
                 across = across_slit_fwhm(TEL) if psf else None
                 extend = psf_boundary == "replicate"
                 if atmosphere_series_mode:
@@ -1690,6 +1760,7 @@ def run_config(config: dict, name: str, *, source: str | None = None,
                 parameters["raster.repeat"] = raster_repeat
 
             param_key = _params_to_key(parameters)
+            noise_free[rebin_cache_key]["combinations"].append(param_key)
 
             all_results[param_key] = {
                 "parameters": parameters,
@@ -1744,12 +1815,16 @@ def run_config(config: dict, name: str, *, source: str | None = None,
         output_file = results_path
 
         print(f"\nSaving results to {output_file}")
+        cube_reb_dict, raster_cubes, cube_reb_combinations = _noise_free_cubes(
+            noise_free.values(), dim_names)
         save_data = {
             "results": results,
             "config": config,
             "instrument": instrument,
             "cube_sim": cube_sim,
             "cube_reb_dict": cube_reb_dict,
+            # The keys of the combinations whose truth is fitted to each cube.
+            "cube_reb_combinations": cube_reb_combinations,
             "git_commit_id": git_commit_id,
             "software_version": software_version,
         }

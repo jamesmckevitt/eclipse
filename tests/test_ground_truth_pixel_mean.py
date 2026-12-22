@@ -74,3 +74,25 @@ def test_the_truth_of_a_narrow_blend_is_where_its_lines_are(backend):
     for name, component in summary["components"].items():
         assert component["velocity"].to_value(u.km / u.s) == pytest.approx(
             (doppler - 1) * C, abs=1e-3), name
+
+
+@pytest.mark.parametrize("weighted", [False, True], ids=["unweighted", "weighted"])
+@pytest.mark.parametrize("backend", ["scipy", "mpfit"])
+def test_the_truth_of_a_blend_as_bright_as_a_synthesis_cube_is_where_its_lines_are(
+        backend, weighted):
+    """The synthesis gives spectra of about 1e12 erg/(s cm2 sr cm) per pixel."""
+    sigma, doppler = 2 * STEP, 1 + 23.0 / C
+    profile = _pixel_means([(1e12, REST * doppler, sigma), (3e11, BLEND * doppler, sigma)],
+                           background=1e10)
+    # Uncertainties of the same spectrum in DN, with a peak of about 1000 DN.
+    uncertainty = np.sqrt(profile / 1e9 + 9.0) if weighted else None
+    config = FitConfig(components=[FitComponent(REST), FitComponent(BLEND, tie_width=0)],
+                       backend=backend)
+    summary = ground_truth_summary(_cube(profile), fit_config=config, n_jobs=1,
+                                   uncertainty=uncertainty)
+    assert not summary["failed"].any()
+    for name, component in summary["components"].items():
+        assert component["velocity"].to_value(u.km / u.s) == pytest.approx(
+            (doppler - 1) * C, abs=1e-3), name
+        assert component["width"].to_value(u.AA) == pytest.approx(sigma.to_value(u.AA),
+                                                                  rel=1e-6), name

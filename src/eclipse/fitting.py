@@ -10,10 +10,11 @@ import numpy as np
 import astropy.units as u
 import astropy.constants as const
 from ndcube import NDCube
-from scipy.optimize import curve_fit, least_squares, OptimizeWarning
+from scipy.optimize import brentq, curve_fit, least_squares, lsq_linear, OptimizeWarning
 from joblib import Parallel, delayed, effective_n_jobs
 from tqdm import tqdm
-from .utils import _fwhm_to_sigma, gaussian, multi_gaussian, pixel_mean_gaussians, tqdm_joblib
+from .utils import (_fwhm_to_sigma, multi_gaussian, pixel_mean_gaussians, tqdm_joblib,
+                    wl_to_vel)
 from .extern.mpfit import mpfit
 
 
@@ -27,6 +28,43 @@ def _line_profile(x, *params, n_components=1, pixel=None):
     if pixel is None:
         return multi_gaussian(x, *params, n_components=n_components)
     return pixel_mean_gaussians(x, *params, n_components=n_components, pixel=pixel)
+
+
+def _line_profile_jacobian(x, peak, centre, sigma, back, pixel=None):
+    """
+    Derivatives of one Gaussian of :func:`_line_profile` by its peak, centre, width and background.
+
+    Returns an array shaped (pixels, 4). The optimisers otherwise step each
+    parameter by a fraction of its value to estimate these. A background
+    near zero, as in a noise-free spectrum, then gets a step lost in the
+    rounding of the profile, and the fit can stop short of its minimum at a
+    place set by the last bits of the data.
+    """
+    x = np.asarray(x, dtype=float)
+    columns = np.zeros((x.size, 4))
+    columns[:, 3] = 1.0
+    if sigma == 0:
+        # The model leaves out a Gaussian of zero width.
+        return columns
+    if pixel is None:
+        z = (x - centre) / sigma
+        shape = np.exp(-0.5 * z * z)
+        columns[:, 0] = shape
+        columns[:, 1] = peak * shape * z / sigma
+        columns[:, 2] = peak * shape * z * z / sigma
+        return columns
+    from scipy.special import erf
+
+    width = np.sqrt(2.0) * sigma
+    upper = (x + pixel / 2 - centre) / width
+    lower = (x - pixel / 2 - centre) / width
+    exp_upper, exp_lower = np.exp(-upper * upper), np.exp(-lower * lower)
+    shape = sigma * np.sqrt(np.pi / 2) / pixel * (erf(upper) - erf(lower))
+    columns[:, 0] = shape
+    columns[:, 1] = peak / pixel * (exp_lower - exp_upper)
+    columns[:, 2] = peak * (shape / sigma - np.sqrt(2.0) / pixel
+                            * (upper * exp_upper - lower * exp_lower))
+    return columns
 
 
 def _poisson_residuals(counts: np.ndarray, model: np.ndarray) -> np.ndarray:
@@ -169,7 +207,11 @@ class FitConfig:
         Where each fit of a blend starts: `"search"` (default) slides the
         components together along the spectrum to where they best match it;
         `"rest"` starts every component at its rest wavelength, as eispac's
-        templates do.
+        templates do; `"model"` keeps the search's amplitude ratios, with
+        the primary brightest, and starts the components at the place, width
+        and scale where they fit the spectrum best in least squares, so it is
+        for a blend whose primary is the strongest line; `"data"` fits each
+        amplitude and starts from the best fit.
     """
     components: List[FitComponent] = field(default_factory=list)
     primary_component: int = 0
@@ -199,8 +241,9 @@ class FitConfig:
                 "needs at least two; for a single Gaussian leave components "
                 "out, and the other fitting settings still apply."
             )
-        if self.start not in ("search", "rest"):
-            raise ValueError(f"fitting.start must be 'search' or 'rest', got {self.start!r}.")
+        if self.start not in ("search", "rest", "model", "data"):
+            raise ValueError(f"fitting.start must be 'search', 'rest', 'model' or 'data', "
+                             f"got {self.start!r}.")
         if self.backend not in (None, "scipy", "mpfit"):
             raise ValueError(
                 f"Unknown fitting backend '{self.backend}'. "
@@ -475,29 +518,43 @@ def _guess_params(wv: np.ndarray, prof: np.ndarray) -> list:
 
 def _single_fit_scales(wv: np.ndarray, prof: np.ndarray) -> tuple[float, float, float]:
     """
-    Wavelength offset, wavelength step and signal scale for a single-Gaussian fit.
+    Wavelength offset, wavelength step and signal scale for a single-Gaussian or mpfit blend fit.
 
     In cgs, a line's peak can be 1e13 and its centre 2e-6 cm, thousands of
     widths from zero. The optimiser's convergence tests are then set by the
     largest numbers, and a change in the last bits of the data could move a
     fitted velocity by half a km/s. The fit therefore uses wavelengths in
-    pixels from the middle of the window and the signal over its largest
-    value, and converts the result back.
+    pixels and the signal over its largest value, and converts the result
+    back.
+
+    The wavelengths are counted from one pixel below the window, so its
+    pixels are at 1 or more. The optimisers step each parameter by a
+    fraction of its value to find how the fit changes, so a centre starting
+    near zero but not at it, such as 1e-12 pixels from rounding, would not
+    move.
     """
-    offset = 0.5 * (float(np.min(wv)) + float(np.max(wv)))
     step = float(np.median(np.abs(np.diff(wv)))) if len(wv) > 1 else 0.0
     if not (np.isfinite(step) and step > 0):
         step = 1.0
+    offset = float(np.min(wv)) - step
     peak = float(np.max(np.abs(prof)))
     scale = peak if np.isfinite(peak) and peak > 0 else 1.0
     return offset, step, scale
 
 
 def _single_fit_back(params, offset: float, step: float, scale: float) -> np.ndarray:
-    """Parameters in the units of :func:`_single_fit_scales`, converted to the spectrum's."""
-    params = np.asarray(params, dtype=float)
-    return np.array([params[0] * scale, params[1] * step + offset,
-                     params[2] * step, params[3] * scale])
+    """
+    Parameters in the units of :func:`_single_fit_scales`, converted to the spectrum's.
+
+    `params` is `[peak0, centre0, sigma0, peak1, ..., background]` for any
+    number of Gaussians, so every third value from the first is a peak or
+    the background.
+    """
+    params = np.array(params, dtype=float)
+    params[0::3] *= scale
+    params[1::3] = params[1::3] * step + offset
+    params[2::3] *= step
+    return params
 
 
 def _fit_one_mpfit(wv: np.ndarray, prof: np.ndarray,
@@ -524,11 +581,17 @@ def _fit_one_mpfit(wv: np.ndarray, prof: np.ndarray,
     x = (np.asarray(wv, dtype=float) - offset) / step
     y = np.asarray(prof, dtype=float) / scale
     p0 = np.asarray(_guess_params(x, y), dtype=float)
+    # mpfit steps each parameter by a fraction of its value to find the
+    # derivatives. For a background near zero, as in a noise-free spectrum,
+    # that step is lost in the rounding of the profile. The model is linear
+    # in the peak and the background, so a step of the signal's scale gives
+    # their derivatives. Poisson residuals are not linear in them, so a
+    # Poisson fit keeps mpfit's steps.
     parinfo = [
-        {"value": p0[0]},
+        {"value": p0[0], "step": 1.0},
         {"value": p0[1]},
         {"value": p0[2], "limited": [1, 0], "limits": [1e-30, 0.0]},
-        {"value": p0[3]},
+        {"value": p0[3], "step": 1.0},
     ]
     if poisson:
         for index in (0, 3):
@@ -591,9 +654,9 @@ def _fit_one(wv: np.ndarray, prof: np.ndarray,
 
     With `pixel`, the Gaussian is averaged over pixels that wide
     (:func:`_line_profile`). Each pixel is weighted by one over the square
-    of `sigma`, its uncertainty. `max_iter` is an iteration count. curve_fit
-    uses lm, as there are no bounds, and lm counts len(p0) + 1 evaluations
-    per iteration, one per parameter for the finite-difference Jacobian.
+    of `sigma`, its uncertainty. curve_fit uses lm, as there are no bounds,
+    with the model's derivatives (:func:`_line_profile_jacobian`). lm then
+    counts one evaluation per iteration, so `max_iter` is its cap.
 
     With `poisson`, the spectrum is counts, fitted by their Poisson
     likelihood (:func:`_poisson_residuals`). The peak and background are
@@ -615,18 +678,23 @@ def _fit_one(wv: np.ndarray, prof: np.ndarray,
     if poisson:
         return _fit_one_poisson(x, y, p0, max_iter, None if pixel is None else pixel / step,
                                 offset, step)
-    model = gaussian if pixel is None else (
-        lambda x, *params: pixel_mean_gaussians(x, *params, n_components=1,
-                                                pixel=pixel / step))
+    width = None if pixel is None else pixel / step
+
+    def model(x, *params):
+        return _line_profile(x, *params, pixel=width)
+
+    def jacobian(x, *params):
+        return _line_profile_jacobian(x, *params, pixel=width)
+
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", OptimizeWarning)
         try:
-            popt, _ = curve_fit(model, x, y, p0=p0,
+            popt, _ = curve_fit(model, x, y, p0=p0, jac=jacobian,
                                 sigma=None if sigma is None else np.asarray(sigma) / scale,
-                                maxfev=max_iter * (len(p0) + 1))
+                                maxfev=max_iter)
             params = _single_fit_back(popt, offset, step, scale)
             return params, bool(np.all(np.isfinite(params)))
-        except:
+        except Exception:
             return _single_fit_back(p0, offset, step, scale), False
 
 
@@ -662,6 +730,9 @@ def _build_scipy_multi(fit_config: FitConfig, pixel_angstrom: float | None = Non
         Bounds for `curve_fit(..., bounds=...)`.
     has_bounds : bool
         Whether any bound is set.
+    jac_func : callable
+        `jac_func(x_angstrom, *free_params_angstrom)`, the derivatives of
+        `model_func` by the free parameters, shaped (pixels, n_free).
     """
     nc = fit_config.n_components
     n_full = fit_config.n_full_params  # 3*nc + 1
@@ -760,7 +831,28 @@ def _build_scipy_multi(fit_config: FitConfig, pixel_angstrom: float | None = Non
         full = free_to_full_A(free_params)
         return _line_profile(x, *full, n_components=nc, pixel=pixel_angstrom)
 
-    return model_func, free_to_full_A, n_free, free_indices, ratio_spec, bounds, has_bounds
+    def jac_func(x, *free_params):
+        full = free_to_full_A(free_params)
+        by_full = np.empty((np.size(x), n_full))
+        for i in range(nc):
+            by_full[:, 3 * i:3 * i + 3] = _line_profile_jacobian(
+                x, *full[3 * i:3 * i + 3], 0.0, pixel=pixel_angstrom)[:, :3]
+        by_full[:, -1] = 1.0
+        # Derivatives of the full parameters by the free ones, following
+        # free_to_full_A.
+        full_by_free = np.zeros((n_full, n_free))
+        for pos, fi in enumerate(free_indices):
+            full_by_free[fi, pos] = 1.0
+        for fp, parent_idx in ratio_order:
+            child_idx = free_indices[fp]
+            full_by_free[child_idx] = full_by_free[parent_idx] * free_params[fp]
+            full_by_free[child_idx, fp] = full[parent_idx]
+        for fi, (src_fi, factor) in tie_spec.items():
+            full_by_free[fi] = full_by_free[src_fi] * factor
+        return by_full @ full_by_free
+
+    return (model_func, free_to_full_A, n_free, free_indices, ratio_spec, bounds, has_bounds,
+            jac_func)
 
 
 def _n_free_params(fit_config: FitConfig | None) -> int:
@@ -775,16 +867,20 @@ def _fit_one_scipy_multi(wv_cm: np.ndarray, prof: np.ndarray,
                          model_func, free_to_full_A,
                          free_indices: list[int],
                          ratio_spec: dict, bounds,
-                         has_bounds: bool,
+                         has_bounds: bool, jac_func,
                          sigma: np.ndarray | None = None,
-                         poisson: bool = False) -> tuple[np.ndarray, bool]:
+                         poisson: bool = False,
+                         pixel: float | None = None) -> tuple[np.ndarray, bool]:
     """Fit one spectrum with several Gaussians using scipy's curve_fit.
 
     `wv_cm` is the wavelength axis in cm. The fit works in Angstrom and the
     result is converted back to cm. Each pixel is weighted by one over the
-    square of `sigma`, its uncertainty. With `poisson`, the spectrum is
-    counts, fitted by their Poisson likelihood (:func:`_poisson_residuals`)
-    with least_squares' trf method.
+    square of `sigma`, its uncertainty, and the fit uses the model's
+    derivatives, `jac_func`. With `poisson`, the spectrum is counts, fitted
+    by their Poisson likelihood (:func:`_poisson_residuals`) with
+    least_squares' trf method and derivatives from finite differences. With
+    `pixel`, the width in cm of the pixels the model is averaged over, the
+    start's profiles are too.
 
     Returns the parameters and whether the fit succeeded. A failed fit
     returns the initial guess.
@@ -792,7 +888,7 @@ def _fit_one_scipy_multi(wv_cm: np.ndarray, prof: np.ndarray,
     CM_TO_A = 1e8
 
     # Initial guess in cm
-    p0_full_cm = _guess_multi_params(wv_cm, prof, fit_config)
+    p0_full_cm = _guess_multi_params(wv_cm, prof, fit_config, poisson, pixel, sigma)
 
     # Centres and sigmas to Angstrom
     p0_full_A = p0_full_cm.copy()
@@ -813,10 +909,9 @@ def _fit_one_scipy_multi(wv_cm: np.ndarray, prof: np.ndarray,
     # centres over a km/s from convergence, as a relative step of 1e-4 at 195
     # Angstrom is 30 km/s.
     #
-    # fit_config.max_iter counts iterations. lm counts every residual call,
-    # including n_free for each forward-difference Jacobian, so its cap is
-    # max_iter * (n_free + 1). trf counts only its own residual calls, so
-    # its cap is max_iter.
+    # fit_config.max_iter counts iterations. With the model's derivatives
+    # given, lm and trf each make one residual call per iteration, so the
+    # cap is max_iter for both.
     n_free = len(free_indices)
     max_iter = fit_config.max_iter
     if has_bounds:
@@ -830,7 +925,7 @@ def _fit_one_scipy_multi(wv_cm: np.ndarray, prof: np.ndarray,
         }
     else:
         fit_kwargs: dict = {
-            "method": "lm", "maxfev": max_iter * (n_free + 1),
+            "method": "lm", "maxfev": max_iter,
         }
 
     if poisson:
@@ -856,7 +951,7 @@ def _fit_one_scipy_multi(wv_cm: np.ndarray, prof: np.ndarray,
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", OptimizeWarning)
             try:
-                popt_free_A, _ = curve_fit(model_func, wv_A, prof, p0=p0_free_A,
+                popt_free_A, _ = curve_fit(model_func, wv_A, prof, p0=p0_free_A, jac=jac_func,
                                            sigma=sigma, bounds=bounds, **fit_kwargs)
                 succeeded = bool(np.all(np.isfinite(popt_free_A)))
             except Exception:
@@ -877,19 +972,24 @@ def _fit_one_scipy_multi(wv_cm: np.ndarray, prof: np.ndarray,
 #  Multi-component helpers, mpfit back end
 # ---------------------------------------------------------------------------
 
-def _build_parinfo(fit_config: FitConfig, p0: np.ndarray,
+def _build_parinfo(fit_config: FitConfig, offset: float, step: float,
                    ratio_params: dict | None = None) -> list[dict]:
-    """Build the mpfit `parinfo` list from a FitConfig and initial guess.
+    """Build the mpfit `parinfo` list of limits and ties from a FitConfig.
 
     The full parameter vector is
-    `[peak0, centre0, sigma0, peak1, centre1, sigma1, ..., background]`.
+    `[peak0, centre0, sigma0, peak1, centre1, sigma1, ..., background]`,
+    with wavelengths in pixels as from :func:`_single_fit_scales`, so a
+    wavelength w is `(w - offset) / step`. The starting values are set for
+    each spectrum by :func:`_fit_one_multi`.
 
     Parameters
     ----------
     fit_config : FitConfig
         Multi-component configuration, with ties and constraints.
-    p0 : np.ndarray
-        Initial guess, length `3*N + 1`.
+    offset : float
+        Wavelength in cm at zero pixels.
+    step : float
+        Wavelength step in cm of one pixel.
     ratio_params : dict, optional
         `{child_full_amp_idx: parent_full_amp_idx}` for amplitudes fitted as
         a ratio in [0, 1] of their parent's.
@@ -899,7 +999,6 @@ def _build_parinfo(fit_config: FitConfig, p0: np.ndarray,
     parinfo : list[dict]
         One dict per parameter, for `mpfit(..., parinfo=...)`.
     """
-    nc = fit_config.n_components
     if ratio_params is None:
         ratio_params = {}
     parinfo: list[dict] = []
@@ -908,69 +1007,199 @@ def _build_parinfo(fit_config: FitConfig, p0: np.ndarray,
         base = 3 * i
 
         # Peak
+        peak_info: dict = {}
         if base in ratio_params:
-            # _fit_one_multi sets this for each spectrum; any value inside
-            # the bounds will do here.
-            ratio = _GUESS_FRACTION
-            peak_info: dict = {"value": ratio,
-                               "limited": [1, 1], "limits": [0.0, 1.0]}
-        else:
-            peak_info = {"value": p0[base]}
-            if fit_config.constrain_positive_intensity:
-                peak_info["limited"] = [1, 0]
-                peak_info["limits"] = [0.0, 0.0]
+            peak_info["limited"] = [1, 1]
+            peak_info["limits"] = [0.0, 1.0]
+        elif fit_config.constrain_positive_intensity:
+            peak_info["limited"] = [1, 0]
+            peak_info["limits"] = [0.0, 0.0]
         parinfo.append(peak_info)
 
         # Centre
-        centre_info: dict = {"value": p0[base + 1]}
+        centre_info: dict = {}
         if comp.tie_center is not None:
             src = _tie_root(fit_config, "tie_center", i)
             # Ratio of rest wavelengths, so every tied component has the same
-            # velocity; see _build_scipy_multi.
-            factor = float(comp.wavelength.to(u.cm).value
-                           / fit_config.components[src].wavelength.to(u.cm).value)
+            # velocity; see _build_scipy_multi. In pixels counted from
+            # `offset`, a centre p of the other component gives
+            # p * factor + (factor - 1) * offset / step.
+            rest = float(comp.wavelength.to_value(u.cm))
+            src_rest = float(fit_config.components[src].wavelength.to_value(u.cm))
+            factor = rest / src_rest
+            shift = (rest - src_rest) / src_rest * offset / step
             # mpfit's tie expression refers to the parameter array p.
-            centre_info["tied"] = f"p[{3 * src + 1}] * {factor!r}"
+            centre_info["tied"] = f"p[{3 * src + 1}] * {factor!r} + {shift!r}"
         elif (centre_limits := comp.centre_limits()) is not None:
             centre_info["limited"] = [1, 1]
-            centre_info["limits"] = list(centre_limits)
+            centre_info["limits"] = [(limit - offset) / step for limit in centre_limits]
         parinfo.append(centre_info)
 
         # Sigma
-        sigma_info: dict = {"value": p0[base + 2]}
         # Width above zero, to avoid dividing by zero in the Gaussian.
-        sigma_info["limited"] = [1, 0]
-        sigma_info["limits"] = [1e-30, 0.0]
+        sigma_info: dict = {"limited": [1, 0], "limits": [1e-30, 0.0]}
         if (sigma_limits := comp.sigma_limits()) is not None:
             sigma_info["limited"] = [1, 1]
-            sigma_info["limits"] = list(sigma_limits)
+            sigma_info["limits"] = [limit / step for limit in sigma_limits]
         if comp.tie_width is not None:
             src = _tie_root(fit_config, "tie_width", i)
             sigma_info["tied"] = f"p[{3 * src + 2}]"
         parinfo.append(sigma_info)
 
     # Background
-    bg_info: dict = {"value": p0[-1]}
-    parinfo.append(bg_info)
+    parinfo.append({})
 
     return parinfo
 
 
+def _poisson_background_start(counts: np.ndarray, lines: np.ndarray) -> float:
+    """
+    Background that makes `counts` most likely on top of `lines`.
+
+    For counts d and lines c in each pixel, the Poisson likelihood of a flat
+    background b peaks where the sum of d / (c + b) equals the number of
+    pixels. The sum falls as b grows, and at the mean count it is at most
+    the number of pixels, so the root lies between zero and the mean. A
+    root below the mean times the float resolution is zero to the precision
+    of the arithmetic, and so is the background with no counts.
+    """
+    counts = np.asarray(counts, dtype=float)
+    mean = float(np.mean(counts))
+    if not mean > 0:
+        return 0.0
+
+    def excess(back):
+        return float(np.sum(counts / (lines + back))) - counts.size
+
+    low = mean * np.finfo(float).eps
+    if excess(low) <= 0:
+        return 0.0
+    return float(brentq(excess, low, mean))
+
+
+def _best_linear_fit(columns: np.ndarray, prof: np.ndarray, poisson: bool,
+                     weights: np.ndarray | None = None) -> tuple[int, np.ndarray, float]:
+    """
+    Trial whose linear least-squares fit to a spectrum has the smallest residual, and that fit.
+
+    `columns` holds the profiles of each trial, shaped (trials, pixels,
+    profiles). Their amplitudes are held at zero or above, and a flat
+    background fitted with them is free, or held at zero or above with
+    `poisson`. Each pixel's residual is multiplied by its entry in
+    `weights`, if given. `lsq_linear` solves a bounded fit with its
+    `"bvls"` method. The fit without bounds has a residual no larger, and
+    is the bounded fit wherever it keeps within the bounds, so it is found
+    for every trial at once, from the pseudo-inverse of each trial's
+    design matrix. A trial whose fit breaks a bound is then solved with the
+    bounds only while its residual without them is below the best found.
+
+    An amplitude within the rounding error of the fit, the float
+    resolution times the condition number of its design matrix times its
+    largest value, is returned as zero.
+
+    Returns the index of the trial, the amplitudes and the background.
+    """
+    n_trials, n_pixels, n_profiles = columns.shape
+    design = np.concatenate([columns, np.ones((n_trials, n_pixels, 1))], axis=2)
+    target = np.asarray(prof, dtype=float)
+    if weights is not None:
+        design = design * weights[:, None]
+        target = target * weights
+    free = np.einsum("tjp,p->tj", np.linalg.pinv(design), target)
+    free_residual = np.sum((np.einsum("tpj,tj->tp", design, free) - target) ** 2, axis=1)
+    lower = np.zeros(n_profiles + 1)
+    if not poisson:
+        lower[-1] = -np.inf
+    inside = np.all(free >= lower, axis=1)
+    best, best_residual, best_fit = 0, np.inf, None
+    for trial in np.argsort(free_residual, kind="stable"):
+        if free_residual[trial] >= best_residual:
+            break
+        if inside[trial]:
+            residual, fit = free_residual[trial], free[trial]
+        else:
+            result = lsq_linear(design[trial], target, bounds=(lower, np.inf), method="bvls")
+            residual, fit = 2 * result.cost, result.x
+        if residual < best_residual:
+            best, best_residual, best_fit = int(trial), residual, fit
+    rounding = (np.finfo(float).eps * np.linalg.cond(design[best])
+                * np.max(np.abs(best_fit)))
+    amplitudes = np.where(best_fit[:-1] > rounding, best_fit[:-1], 0.0)
+    return best, amplitudes, float(best_fit[-1])
+
+
+def _least_squares_comb(wv: np.ndarray, prof: np.ndarray, combs: np.ndarray,
+                        widths: np.ndarray, ratios: np.ndarray | None, poisson: bool,
+                        pixel: float | None = None,
+                        weights: np.ndarray | None = None) -> tuple[int, int, np.ndarray, float]:
+    """
+    Place and width at which the comb fits a spectrum best in least squares, with its amplitudes.
+
+    Each trial place, whose centres are a row of `combs`, is tried with
+    each trial width in `widths`. The profiles are those of the fit
+    (:func:`_line_profile`), averaged over pixels `pixel` wide if given.
+    With `ratios`, for the start `"model"`, the amplitudes keep those
+    ratios and only their scale is fitted. Without them, for `"data"`,
+    each amplitude is fitted. The background is fitted too, and each pixel
+    weighted by `weights`; see :func:`_best_linear_fit`.
+
+    Returns the indices of the place and width, the amplitudes and the
+    background.
+    """
+    offsets = wv[None, :, None] - combs[:, None, :]
+    profiles = np.stack([_line_profile(offsets, 1.0, 0.0, width, 0.0, pixel=pixel)
+                         for width in widths], axis=1)
+    if ratios is not None:
+        profiles = (profiles @ ratios)[..., None]
+    n_places, n_widths, n_pixels, n_profiles = profiles.shape
+    trial, amplitudes, back = _best_linear_fit(
+        profiles.reshape(n_places * n_widths, n_pixels, n_profiles), prof, poisson, weights)
+    if ratios is not None:
+        amplitudes = amplitudes[0] * ratios
+    return trial // n_widths, trial % n_widths, amplitudes, back
+
+
 def _guess_multi_params(wv: np.ndarray, prof: np.ndarray,
-                        fit_config: FitConfig) -> np.ndarray:
+                        fit_config: FitConfig, poisson: bool = False,
+                        pixel: float | None = None,
+                        uncertainty: np.ndarray | None = None) -> np.ndarray:
     """
     Initial guess for the full parameter vector.
+
+    The lines are found above the spectrum's minimum, so that every line
+    shows above it in a crowded window, and the background starts there.
+    The primary starts at the peak and the other components at
+    `_GUESS_FRACTION` of it. The starts `"model"` and `"data"` instead
+    choose the comb, width, amplitudes and background by least squares
+    (:func:`_least_squares_comb`), with the profiles averaged over pixels
+    `pixel` wide if given, as in the fit. `"model"` keeps the ratios of the
+    amplitudes, so it places the primary on the strongest line. Only
+    `"data"` weights each pixel by one over its `uncertainty`, if given,
+    because in the comparison of starts in issue #185 weighting improved
+    its fits and made those of `"model"` worse. A photon fit has no
+    uncertainty, and weights from the counts would be infinite where a
+    pixel has none, so its start is unweighted.
+
+    With `poisson`, the spectrum is counts. Their minimum is usually zero,
+    the lower bound of the background in a Poisson fit, and a model near
+    zero where photons arrived has almost no likelihood. From there, most
+    fits of Fe XII 195.119 and 195.179 end in a worse minimum, often with
+    a component outside the window. The background then starts at its most
+    likely value under the starting lines (:func:`_poisson_background_start`).
 
     Only the finite pixels are used. A spectrum with no finite pixel starts
     at zero peak and background.
     """
     wv, prof = np.asarray(wv), np.asarray(prof)
+    weights = None if uncertainty is None or poisson else 1.0 / np.asarray(uncertainty, float)
     if len(wv) > 1 and wv[0] > wv[-1]:
         # The width and comb search below need increasing wavelengths.
         wv, prof = wv[::-1], prof[::-1]
+        weights = None if weights is None else weights[::-1]
     finite = np.isfinite(prof)
     if finite.any():
         wv, prof = _finite_pixels(wv, prof, finite)
+        weights = None if weights is None else weights[finite]
         back = float(prof.min())
         prof_c = prof - back
     else:
@@ -995,6 +1224,7 @@ def _guess_multi_params(wv: np.ndarray, prof: np.ndarray,
             lo -= 1
         while hi < len(above) - 1 and above[hi + 1]:
             hi += 1
+        run = hi - lo + 1
         if hi > lo:
             sigma = _fwhm_to_sigma(wv[hi] - wv[lo])
         else:
@@ -1015,8 +1245,9 @@ def _guess_multi_params(wv: np.ndarray, prof: np.ndarray,
     #
     # So each trial shift is scored by the total profile height under the
     # shifted comb. The trials are on the wavelength grid, over the range
-    # that keeps the comb inside the window. With one component, the best
-    # shift puts the centre on the brightest pixel.
+    # that keeps the comb inside the window, less those that put a component
+    # outside its velocity limits. With one component, the best shift puts
+    # the centre on the brightest pixel.
     rest_wl = np.array([c.wavelength.to(u.cm).value
                         for c in fit_config.components])
     ref_wl = float(rest_wl[fit_config.primary_component])
@@ -1029,17 +1260,24 @@ def _guess_multi_params(wv: np.ndarray, prof: np.ndarray,
             low_centre, high_centre = limits
             allowed[0] = max(allowed[0], ref_wl * low_centre / rest - ref_wl)
             allowed[1] = min(allowed[1], ref_wl * high_centre / rest - ref_wl)
+    ratios = np.full(fit_config.n_components, _GUESS_FRACTION)
+    ratios[fit_config.primary_component] = 1.0
+    amplitudes = peak * ratios
     # With start "rest", every component starts at its rest wavelength, as
     # eispac's templates do.
-    if fit_config.start == "search" and peak > 0:
+    if fit_config.start != "rest" and peak > 0:
         # A trial shift moves the primary centre to ref_wl + shift and every
         # other component by the same factor, keeping the comb in the window.
         lo = float(wv.min()) * ref_wl / float(rest_wl.min()) - ref_wl
         hi = float(wv.max()) * ref_wl / float(rest_wl.max()) - ref_wl
-        lo, hi = max(lo, allowed[0]), min(hi, allowed[1])
         step = float(np.median(np.diff(wv))) if len(wv) > 1 else 0.0
+        trial = np.empty(0)
         if hi > lo and step > 0:
             trial = np.minimum(np.arange(lo, hi + 0.5 * step, step), hi)
+            # The limits only remove trials, so the grid, and with it the
+            # start, is the same as without limits when they do not bind.
+            trial = trial[(trial >= allowed[0]) & (trial <= allowed[1])]
+        if trial.size and fit_config.start == "search":
             score = np.zeros(trial.size)
             for r in rest_wl:
                 score += np.interp(r * (ref_wl + trial) / ref_wl, wv, prof_c,
@@ -1050,10 +1288,34 @@ def _guess_multi_params(wv: np.ndarray, prof: np.ndarray,
             # spacing away, but the velocity asked for is of a line that is
             # not there.
             shift = float(trial[int(np.argmax(score))])
+        elif trial.size:
+            # Whole-pixel FWHMs up to the run above half maximum, whose pixels
+            # are each a pixel wide.
+            widths = np.array([_fwhm_to_sigma(k * step) for k in range(1, run + 1)])
+            # Width limits remove trials as velocity limits do. If they remove
+            # all, the search's width is clipped into them.
+            narrowest, widest = -np.inf, np.inf
+            for comp in fit_config.components:
+                if (limits := comp.sigma_limits()) is not None:
+                    narrowest, widest = max(narrowest, limits[0]), min(widest, limits[1])
+            widths = widths[(widths >= narrowest) & (widths <= widest)]
+            if not widths.size:
+                widths = np.array([np.clip(sigma, narrowest, widest) if narrowest <= widest
+                                   else sigma])
+            model = fit_config.start == "model"
+            best, index, fitted, back = _least_squares_comb(
+                wv, prof, rest_wl * (ref_wl + trial[:, None]) / ref_wl, widths,
+                ratios if model else None, poisson, pixel, None if model else weights)
+            sigma = float(widths[index])
+            # A component the fit gives no light starts at the share of the
+            # peak the search gives a component not known to be bright, as at
+            # zero amplitude the fit could not move its centre or width.
+            amplitudes = np.where(fitted > 0, fitted, peak * _GUESS_FRACTION)
+            shift = float(trial[best])
         else:
-            # No shift keeps the comb inside the window and the limits, so use
-            # the brightest pixel and its nearest component as a Doppler
-            # factor.
+            # No trial shift keeps the comb inside the window and the limits,
+            # so use the brightest pixel and its nearest component as a
+            # Doppler factor.
             peak_wl = float(wv[np.nanargmax(prof_c)])
             nearest = float(rest_wl[np.argmin(np.abs(rest_wl - peak_wl))])
             shift = ref_wl * (peak_wl / nearest - 1.0)
@@ -1066,7 +1328,7 @@ def _guess_multi_params(wv: np.ndarray, prof: np.ndarray,
     full_guess = np.zeros(fit_config.n_full_params)
     for i, comp in enumerate(fit_config.components):
         base = 3 * i
-        full_guess[base] = peak if i == fit_config.primary_component else peak * 0.15
+        full_guess[base] = amplitudes[i]
         full_guess[base + 1] = rest_wl[i] * doppler
         full_guess[base + 2] = sigma
     # A start outside a component's limits is moved to the nearest limit, as
@@ -1075,6 +1337,10 @@ def _guess_multi_params(wv: np.ndarray, prof: np.ndarray,
         for offset, limits in ((1, comp.centre_limits()), (2, comp.sigma_limits())):
             if limits is not None:
                 full_guess[3 * i + offset] = np.clip(full_guess[3 * i + offset], *limits)
+    if poisson and finite.any():
+        lines = multi_gaussian(wv, *full_guess[:-1], 0.0,
+                               n_components=fit_config.n_components)
+        back = _poisson_background_start(prof, lines)
     full_guess[-1] = back
     return full_guess
 
@@ -1101,7 +1367,6 @@ def _mpfit_residuals(p, fjac=None, x=None, y=None, n_components=1,
 
 def _fit_one_multi(wv: np.ndarray, prof: np.ndarray,
                    fit_config: FitConfig,
-                   parinfo_template: list[dict],
                    ratio_params: dict | None = None,
                    pixel: float | None = None,
                    sigma: np.ndarray | None = None,
@@ -1114,19 +1379,30 @@ def _fit_one_multi(wv: np.ndarray, prof: np.ndarray,
     their Poisson likelihood (:func:`_poisson_residuals`), with every
     amplitude and the background held at zero or above so the model is too.
 
+    The fit uses wavelengths in pixels and the signal over its largest
+    value, as the single-Gaussian fits do (:func:`_single_fit_scales`). In
+    cgs, the columns of the Jacobian of a spectrum of 1e6 or more span over
+    1e15. mpfit's rank test then takes the amplitudes' columns as zero, and
+    the fit stops several km/s from the best fit while reporting success.
+
     Returns the full parameter vector (length `3*N + 1`), with ratios
     converted back to absolute amplitudes, and whether the fit succeeded;
     see :func:`_mpfit_succeeded`.
     """
-    p0 = _guess_multi_params(wv, prof, fit_config)
-    p0_orig = p0.copy()
+    p0_orig = _guess_multi_params(wv, prof, fit_config, poisson, pixel, sigma)
+    offset, step, scale = _single_fit_scales(wv, prof)
+    if poisson:
+        # Leave counts unscaled, as their likelihood depends on their values.
+        scale = 1.0
+    p0 = p0_orig.copy()
+    p0[0::3] /= scale
+    p0[1::3] = (p0[1::3] - offset) / step
+    p0[2::3] /= step
 
     # This spectrum's initial guesses
-    parinfo = []
-    for i, pi in enumerate(parinfo_template):
-        d = dict(pi)
-        d["value"] = p0[i]
-        parinfo.append(d)
+    parinfo = _build_parinfo(fit_config, offset, step, ratio_params)
+    for i, info in enumerate(parinfo):
+        info["value"] = p0[i]
 
     # Amplitudes held below another's start as ratios. Use the original
     # guesses, as a parent may already have been converted.
@@ -1142,9 +1418,20 @@ def _fit_one_multi(wv: np.ndarray, prof: np.ndarray,
         for index in held:
             p0[index] = max(p0[index], 0.0)
             parinfo[index].update({"value": p0[index], "limited": [1, 0], "limits": [0.0, 0.0]})
+    else:
+        # The model is linear in the amplitudes, their ratios and the
+        # background, so they are stepped by the signal's scale to find the
+        # derivatives, as in _fit_one_mpfit.
+        nc = fit_config.n_components
+        for index in [3 * i for i in range(nc)] + [3 * nc]:
+            parinfo[index]["step"] = 1.0
 
-    functkw = {"x": wv, "y": prof, "n_components": fit_config.n_components,
-               "ratio_params": ratio_params, "pixel": pixel, "err": sigma,
+    functkw = {"x": (np.asarray(wv, dtype=float) - offset) / step,
+               "y": np.asarray(prof, dtype=float) / scale,
+               "n_components": fit_config.n_components,
+               "ratio_params": ratio_params,
+               "pixel": None if pixel is None else pixel / step,
+               "err": None if sigma is None else np.asarray(sigma, dtype=float) / scale,
                "poisson": poisson}
 
     try:
@@ -1157,6 +1444,7 @@ def _fit_one_multi(wv: np.ndarray, prof: np.ndarray,
             if ratio_params:
                 for child_idx, parent_idx in _in_dependency_order(ratio_params):
                     out[child_idx] = out[parent_idx] * result.params[child_idx]
+            out = _single_fit_back(out, offset, step, scale)
             return out, _mpfit_succeeded(result.status, out)
     except Exception:
         pass
@@ -1175,9 +1463,13 @@ def _unmeasurable(params: np.ndarray, spectra: np.ndarray, wavelength: np.ndarra
     Only the pixels in `kept` are considered, by default the finite ones. A
     flat spectrum, such as one with no photons or no kept pixel, holds no
     line. A component wider than the span of kept pixels is background, not
-    a line. Where pixels at an end of the window were left out, a centre,
-    tied or not, beyond the edge of the last kept pixel on that side was
-    fitted with no data there.
+    a line. A fitted centre of any component, tied or not, more than half a
+    pixel beyond the outermost kept pixel lies past that pixel's outer edge.
+    There is no data there, so no line was measured. This holds at the ends
+    of the window as well as where end pixels were left out. The edge is
+    used rather than the pixel centre because a pixel records the light over
+    its whole width, so a line centred anywhere within it is still in the
+    data.
 
     Also makes the widths positive in place, as a Gaussian does not depend
     on the sign of its width. This flips the sign of the intensity computed
@@ -1185,16 +1477,22 @@ def _unmeasurable(params: np.ndarray, spectra: np.ndarray, wavelength: np.ndarra
     """
     widths = np.abs(params[..., 2:3 * n_components:3])
     params[..., 2:3 * n_components:3] = widths
+    centres = params[..., 1:3 * n_components:3]
     spectra = np.asarray(spectra)
+    wavelength = np.asarray(wavelength)
+    half_pixel = 0.5 * np.median(np.abs(np.diff(wavelength))) if wavelength.size > 1 else 0.0
+
+    def beyond(shortest, longest):
+        return np.any((centres < np.expand_dims(shortest - half_pixel, -1))
+                      | (centres > np.expand_dims(longest + half_pixel, -1)), axis=-1)
+
     finite = np.isfinite(spectra) if kept is None else kept
     if not np.issubdtype(spectra.dtype, np.floating):
         if finite.all():
             return (np.all(spectra == spectra[..., :1], axis=-1)
-                    | np.any(widths > np.ptp(wavelength), axis=-1))
+                    | np.any(widths > np.ptp(wavelength), axis=-1)
+                    | beyond(np.min(wavelength), np.max(wavelength)))
         spectra = spectra.astype(float)
-    wavelength = np.asarray(wavelength)
-    first, last = np.min(wavelength), np.max(wavelength)
-    half_pixel = 0.5 * np.median(np.abs(np.diff(wavelength))) if wavelength.size > 1 else 0.0
     wavelength = np.broadcast_to(wavelength, spectra.shape)
 
     def extent(values):
@@ -1205,12 +1503,7 @@ def _unmeasurable(params: np.ndarray, spectra: np.ndarray, wavelength: np.ndarra
     flat = highest <= lowest
     longest, shortest = extent(wavelength)
     too_wide = np.any(widths > (longest - shortest)[..., np.newaxis], axis=-1)
-    centres = params[..., 1:3 * n_components:3]
-    below = ((shortest > first)[..., np.newaxis]
-             & (centres < (shortest - half_pixel)[..., np.newaxis]))
-    above = ((longest < last)[..., np.newaxis]
-             & (centres > (longest + half_pixel)[..., np.newaxis]))
-    return flat | too_wide | np.any(below | above, axis=-1)
+    return flat | too_wide | beyond(shortest, longest)
 
 
 # Pieces of spectra per fitting worker in `fit_cube_gauss`, so the workers
@@ -1289,19 +1582,19 @@ def fit_cube_gauss(signal_cube: NDCube, n_jobs: int = -1,
         Unit of each parameter.
     failed : np.ndarray of bool
         True where the fit failed, shaped (along the slit, slit positions).
-        This includes where the optimiser used up `max_iter`, and spectra
-        with pixels left out, as given in the Notes. Only with
-        `return_failed`.
+        This includes where the optimiser used up `max_iter`, and the fits
+        given in the Notes. Only with `return_failed`.
 
     Notes
     -----
     A pixel whose value is NaN or infinite is left out, as is one whose
     uncertainty is NaN or positive infinity, and each spectrum is fitted to
     the pixels kept. Such a spectrum is a failed fit if fewer pixels are
-    kept than free parameters, or if pixels at an end of the window were
-    left out and a fitted centre lies more than half a pixel beyond the
-    outermost kept pixel on that side. Any spectrum is also a failed fit if
-    its kept pixels are flat or a fitted width is more than their span.
+    kept than free parameters. Any spectrum is also a failed fit if its kept
+    pixels are flat, if a fitted width is more than their span, or if the
+    fitted centre of any component, tied or not, lies more than half a pixel
+    beyond the outermost kept pixel. That is past the pixel's outer edge,
+    where there is no data, so no line was measured there.
     """
     n_slit, n_scan, _ = signal_cube.shape
     wv = signal_cube.axis_world_coords_values(2)[0].cgs  # wavelength axis
@@ -1382,14 +1675,13 @@ def fit_cube_gauss(signal_cube: NDCube, n_jobs: int = -1,
         description = "Fit chunks (multi)"
         if fit_config.backend != "mpfit":
             # scipy, the default: lm without bounds, trf with them.
-            (model_func, free_to_full, n_free,
-             free_indices, ratio_spec, bounds, has_bounds) = _build_scipy_multi(
-                fit_config, None if pixel is None else pixel * 1e8)
+            (model_func, free_to_full, n_free, free_indices, ratio_spec, bounds, has_bounds,
+             jac_func) = _build_scipy_multi(fit_config, None if pixel is None else pixel * 1e8)
 
             def _fit(wave, prof, sigma):
                 return _fit_one_scipy_multi(wave, prof, fit_config, model_func, free_to_full,
                                             free_indices, ratio_spec, bounds, has_bounds,
-                                            sigma, poisson)
+                                            jac_func, sigma, poisson, pixel)
 
         else:
             # mpfit, slower. Amplitudes held below another's are fitted as
@@ -1401,15 +1693,12 @@ def fit_cube_gauss(signal_cube: NDCube, n_jobs: int = -1,
                     ratio_params[3 * j] = 3 * i
             ratio_params = ratio_params or None
 
-            p0_template = _guess_multi_params(wv.value, signal_cube.data[0, 0], fit_config)
-            parinfo_template = _build_parinfo(fit_config, p0_template, ratio_params)
-
             def _fit(wave, prof, sigma):
-                return _fit_one_multi(wave, prof, fit_config, parinfo_template, ratio_params,
-                                      pixel, sigma, poisson)
+                return _fit_one_multi(wave, prof, fit_config, ratio_params, pixel, sigma,
+                                      poisson)
 
         def _start(wave, prof):
-            return _guess_multi_params(wave, prof, fit_config)
+            return _guess_multi_params(wave, prof, fit_config, poisson, pixel)
 
     def _fit_block(spec_block, unc_block, kept_block):
         results = np.empty((spec_block.shape[0], n_params))
@@ -1517,11 +1806,33 @@ def fit_quantities(fit_data: np.ndarray, units: list,
         pixels = (sigma / abs(wavelength_step)).to(u.dimensionless_unscaled)
         components[name] = {
             "intensity": np.sqrt(2 * np.pi) * peak * pixels * u.pix,
-            "velocity": ((centre - lam0) / lam0 * const.c).to(u.km / u.s),
+            "velocity": wl_to_vel(centre, lam0).to(u.km / u.s),
             "width": sigma.to(u.AA),
         }
     return {"components": components,
             "background": fit_data[..., -1] * units[-1]}
+
+
+def _bessel(fit_config: FitConfig | None) -> bool:
+    """Whether standard deviations divide by n - 1, as `fit_config.bessel_correction` says."""
+    return fit_config is not None and fit_config.bessel_correction
+
+
+def _iteration_statistics(values: np.ndarray, leave_out: np.ndarray | None,
+                          bessel: bool) -> tuple:
+    """
+    First value, mean and standard deviation over the iterations, the first axis.
+
+    The values where `leave_out` is True, such as failed fits, are left out
+    of the mean and standard deviation. With `bessel`, the standard
+    deviation divides by n - 1 rather than n. Where no value is left, or
+    only one with `bessel`, the statistics are NaN.
+    """
+    kept = values if leave_out is None else np.where(leave_out, np.nan, values)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return (kept[0], np.nanmean(kept, axis=0),
+                np.nanstd(kept, axis=0, ddof=1 if bessel else 0))
 
 
 def summarise_fits(fit_data: np.ndarray, failed: np.ndarray, units: list,
@@ -1566,17 +1877,10 @@ def summarise_fits(fit_data: np.ndarray, failed: np.ndarray, units: list,
         - `iterations`: `fit_data` and `failed`, only when
           `fit_config.save_iterations` is set.
     """
-    bessel = fit_config is not None and fit_config.bessel_correction
-    ddof = 1 if bessel else 0
+    bessel = _bessel(fit_config)
 
     def _stats(values, leave_out):
-        kept = np.where(leave_out, np.nan, values)
-        with warnings.catch_warnings():
-            # A pixel with no successful fit, or only one under Bessel's
-            # correction, gets NaN.
-            warnings.simplefilter("ignore", RuntimeWarning)
-            return (kept[0], np.nanmean(kept, axis=0),
-                    np.nanstd(kept, axis=0, ddof=ddof))
+        return _iteration_statistics(values, leave_out, bessel)
 
     _, mean_data, std_data = _stats(fit_data, failed[..., np.newaxis])
 
@@ -1708,7 +2012,7 @@ def velocity_from_fit(fit_arr: u.Quantity | np.ndarray, wl0: u.Quantity,
         get_val = np.vectorize(lambda q: q.to_value(wl0.unit))
         centres = u.Quantity(get_val(centres_raw), wl0.unit)
 
-    return ((centres - wl0) / wl0 * const.c).to(u.cm / u.s)
+    return wl_to_vel(centres, wl0).to(u.cm / u.s)
 
 
 def width_from_fit(fit_arr: u.Quantity | np.ndarray, n_jobs: int = -1,
@@ -1749,9 +2053,13 @@ def width_from_fit(fit_arr: u.Quantity | np.ndarray, n_jobs: int = -1,
 
 
 def analyse(fits_all: u.Quantity | np.ndarray, v_true: u.Quantity, wl0: u.Quantity,
-            fit_config: FitConfig | None = None) -> dict:
+            fit_config: FitConfig | None = None, *, failed: np.ndarray | None = None) -> dict:
     """
     Mean and scatter of the velocity and width over Monte Carlo iterations.
+
+    The statistics are those of :func:`summarise_fits`. Fits marked in
+    `failed` are left out, and `fit_config.bessel_correction` makes the
+    standard deviations divide by n - 1 rather than n.
 
     Parameters
     ----------
@@ -1764,6 +2072,10 @@ def analyse(fits_all: u.Quantity | np.ndarray, v_true: u.Quantity, wl0: u.Quanti
         Rest wavelength the velocity is measured from.
     fit_config : FitConfig, optional
         Fit configuration of a blend.
+    failed : np.ndarray of bool, optional
+        True where a fit failed, shaped as `fits_all` without its last axis,
+        as :func:`fit_cube_gauss` gives with `return_failed`. Keyword only.
+        Default None, which keeps every fit.
 
     Returns
     -------
@@ -1771,17 +2083,26 @@ def analyse(fits_all: u.Quantity | np.ndarray, v_true: u.Quantity, wl0: u.Quanti
         `v_mean`, `v_std`, `w_mean` and `w_std`: mean and standard deviation
         of the velocity and width over the iterations. `v_err`: true
         velocity minus the mean. `v_samples` and `w_samples`: every
-        iteration's values. `v_true`: the true velocity.
+        iteration's values, failed or not. `v_true`: the true velocity.
     """
     v_all = velocity_from_fit(fits_all, wl0, fit_config=fit_config)
     w_all = width_from_fit(fits_all, fit_config=fit_config)
+    if failed is not None:
+        failed = np.asarray(failed, dtype=bool)
+        if failed.shape != v_all.shape:
+            raise ValueError(f"failed is shaped {failed.shape}, but the fits give "
+                             f"{v_all.shape} velocities; it needs one flag per fit.")
+    bessel = _bessel(fit_config)
+    _, v_mean, v_std = _iteration_statistics(v_all.value, failed, bessel)
+    _, w_mean, w_std = _iteration_statistics(w_all.value, failed, bessel)
+    v_mean, v_std = v_mean * v_all.unit, v_std * v_all.unit
     return {
-        "v_mean": v_all.mean(axis=0),
-        "v_std":  v_all.std(axis=0),
-        "v_err":  v_true - v_all.mean(axis=0),
+        "v_mean": v_mean,
+        "v_std":  v_std,
+        "v_err":  v_true - v_mean,
         "v_samples": v_all,
         "v_true":    v_true,
-        "w_mean": w_all.mean(axis=0),
-        "w_std":  w_all.std(axis=0),
+        "w_mean": w_mean * w_all.unit,
+        "w_std":  w_std * w_all.unit,
         "w_samples": w_all,
     }

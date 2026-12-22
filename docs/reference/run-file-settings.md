@@ -1,6 +1,6 @@
 # Run file settings
 
-Every setting of a run file, with its default. A value with units is a number and a unit, such as `0.4 arcsec`. A list of values sweeps a setting; see [The run file](../observe/simulate.md#the-run-file). [Instrument sources](instrument-sources.md) gives where each instrument default comes from.
+This page lists every setting of a run file, with its default. You give a value with units as a number and a unit, such as `0.4 arcsec`. A list of values sweeps a setting, as [The run file](../observe/simulate.md#the-run-file) shows. [Instrument sources](instrument-sources.md) gives where each instrument default comes from.
 
 ## Top level
 
@@ -18,7 +18,8 @@ Every setting of a run file, with its default. A value with units is a number an
 | `thermal_width` | That line's 1-sigma width, as a velocity | `20 km/s` |
 | `pinhole_sizes` | Pinhole diameters (SWC); see [Pinholes](#pinholes) | none |
 | `pinhole_positions` | Each pinhole's place along the slit, from 0 to 1 | none |
-| `pinhole_positions_spectral` | Each pinhole's place along the spectral axis, from 0 to 1 | the middle |
+| `pinhole_wavelengths` | Each pinhole's place along the dispersion, as the wavelength that lands there | the middle of the window |
+| `pinhole_positions_spectral` | Deprecated. Each pinhole's place as a fraction of the line's own spectral window, from 0 to 1 | the middle |
 | `atmosphere_series` | A time series of atmosphere files; see [Rasters and sit-and-stares](../observe/rasters.md) | none |
 | `synthesis_series` | A time series of synthesis files; see [Rasters and sit-and-stares](../observe/rasters.md#from-synthesis-files) | none |
 | `atmosphere` | An atmosphere file to synthesise first; see [Run files](../run-files.md) | none |
@@ -53,15 +54,15 @@ LW's are under [LW](#lw).
 | `qe_vis` | Quantum efficiency for visible light | `1.0` | `0.65` |
 | `read_noise_rms` | Read noise | `10 electron / pix` | `5 electron / pix` |
 | `gain_e_per_dn` | Electrons per DN | `2.78 electron / DN` | `6.3 electron / DN` |
-| `max_dn` | Where DN are clipped | `65535 DN / pix` | `65535 DN / pix` |
+| `max_dn` | Where DN are clipped | `65535 DN / pix` | `16383 DN / pix` |
 | `full_well` | Full well, for comparison only; nothing is clipped at it | `150000 electron / pix` | - |
 | `pix_size` | Pixel size | `13.5 um / pix` | `13.5 um / pix` |
 | `wvl_res` | Wavelength step per pixel | `16.9 mAA / pix` | `22.3 mAA / pix` |
 | `plate_scale_angle` | Angle per pixel along the slit | `0.159 arcsec / pix` | `1 arcsec / pix` |
 | `material` | Only `silicon` | `silicon` | `silicon` |
 | `fano_factor` | Fano factor | `0.115` | `0.115` |
-| `pair_energy_300k` | Energy per electron-hole pair at 300 K | `3.71 eV` | `3.71 eV` |
-| `pair_energy_slope` | Change in that energy per kelvin | `-0.0006 eV / K` | `-0.0006 eV / K` |
+| `pair_energy_300k` | Energy per electron-hole pair at 300 K | `3.66 eV` | `3.66 eV` |
+| `pair_energy_slope` | Change in that energy per kelvin | `-0.00048 eV / K` | `-0.00048 eV / K` |
 | `filter_distance` | Filter to detector, for the pinholes' diffraction | `250 mm` | - |
 | `shutter` | Frames taken with the shutter; `false` is refused | `true` | - |
 | `n_rows`, `n_columns` | Pixels of each CCD along the dispersion and along the slit | `2048` | - |
@@ -76,7 +77,7 @@ LW's are under [LW](#lw).
 | `lit_band` | Wavelengths that reach the CCDs | `[170.0 Angstrom, 212.3 Angstrom]` | - |
 | `slit_image_tilt` | Rows a line moves between the slit's middle and 140 arcsec from it, as linear and quadratic terms | `[0, 0]` | - |
 
-A run takes each pixel's wavelength from `wvl_res`, and refuses focal plane settings other than the defaults. [Full-CCD frames](../observe/full-ccd-frames.md) use the focal plane, but not `slit_image_tilt`.
+A run takes each pixel's wavelength from `wvl_res`, and refuses focal plane settings other than the defaults. [Full-CCD frames](../observe/full-ccd-frames.md) use the focal plane settings, but not `slit_image_tilt`.
 
 ## telescope
 
@@ -100,7 +101,7 @@ LW's are under [LW](#lw).
 | `calibration` | `ground`, `dz2013`, `warren2014` or `dz2025`; see [EIS effective area](../instrument-model.md#eis-effective-area) | - | `ground` |
 | `date` | Date of the observation, for in-flight calibrations | - | none |
 
-`psf_params`, `psf_slit_width`, `fiducial_centres` and `fiducial_lengths` each take one value, not a sweep. A table has two columns, wavelength in nm and throughput from 0 to 1, and lines starting with `#` are skipped.
+`psf_params`, `psf_slit_width`, `fiducial_centres` and `fiducial_lengths` each take one value, and cannot be swept. A table has two columns, the wavelength in nm and the throughput from 0 to 1. Lines starting with `#` are skipped.
 
 ## LW
 
@@ -134,7 +135,7 @@ LW has detector and telescope settings of its own. Others, such as `slit_length`
 
 ## filter
 
-SWC's filter; ignored, with a warning, for LW and EIS.
+These settings describe the SWC filter. For LW and EIS they are ignored, with a warning.
 
 | Key | What it sets | Default |
 | --- | --- | --- |
@@ -158,17 +159,19 @@ SWC's filter; ignored, with a warning, for LW and EIS.
 | `bessel_correction` | Use n - 1 in standard deviations | `False` |
 | `save_iterations` | Keep every iteration's fit | `False` |
 | `weighted` | Weight DN fits by each pixel's uncertainty, and fit photons by their Poisson likelihood | `True` |
-| `start` | `search` or `rest`; see [A faint blend](../observe/fitting.md#a-faint-blend) | `search` |
+| `start` | `search`, `rest`, `model` or `data`; see [A faint blend](../observe/fitting.md#a-faint-blend) and [Where a fit starts](../observe/fitting.md#where-a-fit-starts) | `search` |
 
-Each component also takes `velocity_limits` and `width_limits`, the lowest and highest velocity and Gaussian sigma the fit may give it.
+Each component also takes `velocity_limits` and `width_limits`. These are the lowest and highest velocity and Gaussian sigma that the fit may give it.
 
 ## Pinholes
 
-`pinhole_sizes` and `pinhole_positions` have one entry per pinhole, as does `pinhole_positions_spectral` if given. `simulation.enable_pinholes` switches them on. They model defects in SWC's filter, for filter engineering.
+Pinholes are defects in the SWC filter, and are modelled for filter engineering. `pinhole_sizes` and `pinhole_positions` have one entry per pinhole, and so does `pinhole_wavelengths` if you give it. `simulation.enable_pinholes` switches them on.
+
+A pinhole given by its wavelength sits where light of that wavelength lands on the SW focal plane. So it affects each line differently. `pinhole_positions_spectral` instead puts a pinhole at the same place in every line's window. It is deprecated, and cannot be given with `pinhole_wavelengths`.
 
 ## atmosphere and synthesis { data-routes="mhd dem" }
 
-`atmosphere` names the [atmosphere file](../files/atmosphere.md) to synthesise. The `synthesis:` section takes the [options of `synthesise-spectra`](../emission/mhd.md#command-line-options), with underscores in place of dashes. Two values go in a list, and an on-or-off option takes `True` or `False`.
+`atmosphere` names the [atmosphere file](../files/atmosphere.md) to synthesise. The `synthesis:` section takes the [options of `synthesise-spectra`](../emission/mhd.md#command-line-options), with underscores in place of dashes. An option with two values takes them as a list, and an on-or-off option takes `True` or `False`.
 
 ## raster { data-routes="mhd spectra" }
 

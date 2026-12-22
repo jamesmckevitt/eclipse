@@ -10,7 +10,8 @@ from astropy.wcs import WCS
 from ndcube import NDCube
 
 from eclipse.config import Detector_SWC, Simulation, Telescope_EUVST
-from eclipse.radiometric import apply_focusing_optics_psf, spatial_psf_fwhm
+from eclipse.radiometric import _kernel_reach, apply_focusing_optics_psf, spatial_psf_fwhm
+from eclipse.utils import _fwhm_to_sigma
 
 REST = 195.119 * u.Angstrom
 N_SCAN, N_SLIT, N_WAVE = 2, 24, 32
@@ -64,8 +65,7 @@ def test_zero_fill_darkens_the_outer_rows_by_the_kernel_weight():
 
     fwhm = spatial_psf_fwhm(TEL, DET)
     sigma = fwhm / (2.0 * np.sqrt(2.0 * np.log(2.0)))
-    half = max(7, int(np.ceil(6 * sigma)))
-    half = (half + 1) // 2 if half % 2 == 0 else half // 2
+    half = _kernel_reach(fwhm)
     offsets = np.arange(-half, half + 1)
     kernel = np.exp(-0.5 * (offsets / sigma) ** 2)
     kernel /= kernel.sum()
@@ -82,17 +82,29 @@ def test_zero_fill_darkens_the_outer_rows_by_the_kernel_weight():
 
 def test_the_interior_is_untouched_by_the_choice():
     """Only rows within a kernel half-width of an edge can differ."""
+    half = _kernel_reach(spatial_psf_fwhm(TEL, DET))
+    n_slit = 2 * half + 8
     rng = np.random.RandomState(20260913)
-    cube = _cube(rng.uniform(10.0, 200.0, (N_SLIT, N_SCAN, N_WAVE)))
+    cube = _cube(rng.uniform(10.0, 200.0, (n_slit, N_SCAN, N_WAVE)))
 
     zero_filled = apply_focusing_optics_psf(cube, TEL, DET, SIM, boundary="zero")
     replicated = apply_focusing_optics_psf(cube, TEL, DET, SIM, boundary="replicate")
 
-    interior = slice(4, N_SLIT - 4)
+    interior = slice(half, n_slit - half)
     assert np.allclose(zero_filled.data[interior, :, :],
                        replicated.data[interior, :, :], rtol=1e-12)
     # The edge rows must differ, or the check above proves nothing.
     assert not np.allclose(zero_filled.data[0, :, :], replicated.data[0, :, :])
+
+
+def test_a_point_is_spread_along_the_slit_by_the_whole_variance_of_the_psf():
+    """The kernel keeps the Gaussian's wings, and with them its variance."""
+    data = np.zeros((N_SLIT, N_SCAN, N_WAVE))
+    data[N_SLIT // 2, 0, N_WAVE // 2] = 1.0
+    out = apply_focusing_optics_psf(_cube(data), TEL, DET, SIM).data[:, 0, :].sum(axis=1)
+    rows = np.arange(N_SLIT) - N_SLIT // 2
+    sigma = _fwhm_to_sigma(spatial_psf_fwhm(TEL, DET))
+    assert np.sum(rows**2 * out) / out.sum() == pytest.approx(sigma**2, rel=1e-6)
 
 
 def test_the_spectral_axis_is_still_zero_filled():

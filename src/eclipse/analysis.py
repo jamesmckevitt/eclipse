@@ -9,14 +9,14 @@ import astropy.units as u
 import astropy.constants as const
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Tuple, Any
+from typing import Dict, List, Any
 from ndcube import NDCube
 from tqdm import tqdm
 
 from .config import Detector_SWC, _old_names_used
 from .deprecated import get_dem_data_from_results  # noqa: F401  (deprecated)
 from .results_file import load_results
-from .utils import _to_canonical_scalar, has_wrong_velocity_sign
+from .utils import _to_canonical_scalar, has_wrong_velocity_sign, wl_to_vel
 
 
 def load_instrument_response_results(filepath: str | Path,
@@ -290,15 +290,10 @@ def analyse_fit_statistics(
     width_mean_q = mean_data[..., idx_sigma] * width_unit
     width_std_q = std_data[..., idx_sigma] * width_unit
     
-    # Doppler shift, v = (lambda - lambda0) / lambda0 * c
-    def centers_to_velocity(centers_q, lambda0):
-        """Velocities of line centres."""
-        velocity = ((centers_q - lambda0) / lambda0 * const.c).to(u.km / u.s)
-        return velocity
-    
-    v_first = centers_to_velocity(center_first_q, rest_wavelength)
-    v_mean = centers_to_velocity(center_mean_q, rest_wavelength)
-    v_true = centers_to_velocity(fit_truth_data[..., idx_center] * fit_truth_units[idx_center], rest_wavelength)
+    v_first = wl_to_vel(center_first_q, rest_wavelength).to(u.km / u.s)
+    v_mean = wl_to_vel(center_mean_q, rest_wavelength).to(u.km / u.s)
+    center_true_q = fit_truth_data[..., idx_center] * fit_truth_units[idx_center]
+    v_true = wl_to_vel(center_true_q, rest_wavelength).to(u.km / u.s)
     v_err = v_true - v_mean
     
     # Velocity spread from the centre spread, dv/dlambda = c/lambda
