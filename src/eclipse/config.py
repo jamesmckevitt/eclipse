@@ -1677,7 +1677,14 @@ LW_BAND_RESOLUTION = {
 
 def _lw_key(band: str, order: int) -> tuple:
     """The (band, order) key of the LW tables, checked."""
-    key = (str(band).upper(), int(order))
+    try:
+        whole = int(order)
+        is_whole = whole == float(order)
+    except (TypeError, ValueError, OverflowError):
+        is_whole = False
+    if not is_whole:
+        raise ValueError(f"The LW diffraction order is a whole number, 1 or 2, got {order!r}.")
+    key = (str(band).upper(), whole)
     if key not in LW_BAND_COVERAGE:
         raise ValueError(
             f"There is no LW band {band!r} in order {order}. EUVST observes "

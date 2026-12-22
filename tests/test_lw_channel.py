@@ -415,6 +415,15 @@ def test_a_band_or_order_the_line_does_not_land_on_is_refused(given, message):
         _lw_band_and_order(1031.912 * u.AA, given)
 
 
+@pytest.mark.parametrize("cls", [Detector_LW, Telescope_EUVST_LW])
+def test_the_order_is_a_whole_number(cls):
+    for order in (2, 2.0, "2", np.int64(2)):
+        assert cls(band="LW2", order=order).order == 2
+    for order in (1.5, 2.9, "1.5", float("nan"), float("inf"), None):
+        with pytest.raises(ValueError, match="order is a whole number"):
+            cls(band="LW2", order=order)
+
+
 def test_each_line_gets_the_band_it_lands_on():
     from eclipse.main import _lw_band_and_order
 
