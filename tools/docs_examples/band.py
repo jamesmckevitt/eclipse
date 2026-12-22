@@ -1,4 +1,4 @@
-"""Every line in the SW band, as in step 1 of the full-CCD frame page."""
+"""Every line in the SW band."""
 from eclipse import band_contribution_functions, read_synthesis_products, write_band_lines
 
 if __name__ == "__main__":
