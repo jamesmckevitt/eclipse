@@ -50,7 +50,7 @@ This page lists every setting of a run file, with its default. You give a value 
 | `dark_current_293k` | Dark current at 293 K | `20000 electron / (pix s)` | `250 electron / (pix s)` |
 | `qe_euv` | Quantum efficiency for EUV | `0.76` | `0.64` |
 | `qe_vis` | Quantum efficiency for visible light | `1.0` | `0.65` |
-| `read_noise_rms` | Read noise | `10 electron / pix` | `5 electron / pix` |
+| `read_noise_rms` | Read noise | `11 electron / pix` | `14.427 electron / pix` |
 | `gain_e_per_dn` | Electrons per DN | `2.78 electron / DN` | `6.3 electron / DN` |
 | `max_dn` | Where DN are clipped | `65535 DN / pix` | `16383 DN / pix` |
 | `full_well` | Full well, for comparison only; nothing is clipped at it | `150000 electron / pix` | - |
@@ -82,7 +82,7 @@ A run takes each pixel's wavelength from `wvl_res`, and refuses focal plane sett
 | Key | What it sets | SWC | EIS |
 | --- | --- | --- | --- |
 | `D_ap` | Aperture diameter; half its area feeds SW | `0.28 m` | - |
-| `microroughness_sigma` | RMS roughness of the primary mirror | `0.3 nm` | - |
+| `microroughness_sigma` | RMS roughness of the primary mirror | `0.6 nm` | - |
 | `psf_type` | Only `gaussian` | `gaussian` | `gaussian` |
 | `psf_params` | PSF FWHMs in pixels, along the slit and in wavelength | from `field_of_view` | `[3 pix, 3 pix]` |
 | `field_of_view` | `280x280`, `100x100` or `70x70` arcsec; sets `psf_params`; see [The SW PSF along the slit](../instrument-model.md#the-sw-psf-along-the-slit) | `280x280` | - |

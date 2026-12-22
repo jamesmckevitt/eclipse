@@ -23,7 +23,7 @@ detector:
 
 # Telescope parameters
 telescope:
-  microroughness_sigma: 0.3 nm  # RMS surface roughness
+  microroughness_sigma: 0.6 nm  # RMS surface roughness
 
 # Aluminium filter parameters (SWC only)
 filter:

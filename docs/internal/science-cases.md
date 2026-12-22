@@ -27,8 +27,6 @@ The `--base` file is a configuration without a line:
 
 ```yaml
 n_iter: 100
-telescope:
-  microroughness_sigma: 0.6 nm
 filter:
   c_thickness: 40 angstrom
 ```

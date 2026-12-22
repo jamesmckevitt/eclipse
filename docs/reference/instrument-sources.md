@@ -12,7 +12,7 @@ RSC numbers are SOLAR-C documents, and SOLC-EUVST-MSSL numbers are documents of 
 | --- | --- | --- |
 | `telescope.D_ap` | 0.28 m | RSC-2022021C, Optical Design Summary: entrance pupil 280 mm |
 | Half the aperture feeding the SW channel, set in the code | 0.5 | RSC-2022035C, Sec. 5.1, where half of the grating is for the short wavelengths and half for the long |
-| `telescope.microroughness_sigma` | 0.3 nm | SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1, the specification. RSC-2022035C, Sec. 5.2.1, estimates 0.6 nm from a coated engineering model |
+| `telescope.microroughness_sigma` | 0.6 nm | RSC-2022035C, Sec. 5.2.1, the current best estimate, from a coated engineering model. SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1, gives the specification, 0.3 nm |
 | `telescope.pm_table` | packaged table | RSC-2022035A, Sensitivity Budget (13 Dec 2024) |
 | `telescope.grating_table` | packaged table | RSC-2022035A, Sensitivity Budget (13 Dec 2024) |
 | `telescope.psf_params`, through `telescope.field_of_view` | 0.423 arcsec along the slit for the default 280 x 280 arcsec field (0.195 and 0.161 for the smaller fields); 43.00 mA in wavelength with the 0.2 arcsec slit | RSC-2022021C |
@@ -45,13 +45,13 @@ RSC numbers are SOLAR-C documents, and SOLC-EUVST-MSSL numbers are documents of 
 | `detector.plate_scale_angle` | 0.159 arcsec per pixel | RSC-2022021C: 0.0118 arcsec per micron |
 | `detector.wvl_res` | 16.9 mA per pixel | RSC-2022021C: 1.253 mA per micron at the chief ray |
 | `detector.ccd_gap` | 1 mm | SOLC-EUVST-MSSL-RP-0007 v1.2, Sec. 7.1; RSC-2022021C |
-| `detector.ccd_temperature` | -60 Celsius | SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1. SOLC-EUVST-MSSL-RP-0007 v1.2, Sec. 5.5.2.1, gives a goal of -50 to -60 Celsius |
+| `detector.ccd_temperature` | -60 Celsius | SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1, which gives below -45 Celsius as the operating range. SOLC-EUVST-MSSL-RP-0007 v1.2, Sec. 5.5.2.1, gives a goal of -50 to -60 Celsius |
 | `detector.qe_euv` | 0.76 | RSC-2022035C, Table 1, the current best estimate from 194 to 208 Angstrom. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.3 requires more than 0.71 |
 | `detector.qe_vis` | 1 | SOLC-EUVST-MSSL-RP-0013 v1.1, Sec. 10.3.1, which assumes 1 and gives about 0.6 for an uncoated CCD |
-| `detector.read_noise_rms` | 10 electrons | No document gives 10. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.7.1 requires 6 electrons rms; SOLC-EUVST-MSSL-RP-0005 v1.0, Table 9-1, gives 11 electrons as the worst case |
+| `detector.read_noise_rms` | 11 electrons | SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, the CCD's maximum at 500 kHz, also used in SOLC-EUVST-MSSL-RP-0005 v1.0, Table 9-1. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.7.1 requires 6 electrons rms of the CCD, and SOLC-EUVST-MSSL-TR-0008 v1.0, Table 6-4, measured about 9 electrons from the engineering model electronics |
 | `detector.gain_e_per_dn` | 2.78 electrons per DN | MSSL engineering model test results; SOLC-EUVST-MSSL-RP-0012 v2.0, Table 5-5, gives the same design value |
 | `detector.dark_current_293k` | 20000 electrons per pixel per second | SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.7.3 (requirement) |
-| Dark current against temperature, set in the code | the 293 K value times 122 T^3 exp(-6400/T), held at its 198 K value below 198 K | Teledyne e2v CCD42-40 BSI datasheet, 1B300000-A1A version 1 (January 2024), for the law; MSSL test results for holding it below 198 K |
+| Dark current against temperature, set in the code | the 293 K value times 122 T^3 exp(-6400/T), held at its 198 K value below 198 K | Teledyne e2v CCD42-40 BSI datasheet, 1B300000-A1A version 1 (January 2024), for the law. MSSL's CCD tests confirm it down to 198 K (McKevitt et al. 2026, PASJ, 78, 1524) |
 | `detector.full_well` | 150000 electrons | Teledyne e2v CCD42-40 BSI datasheet, 1B300000-A1A version 1 (January 2024); SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.6.1 requires more than 100000, typically 150000. SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, gives 75000 typical for the image area |
 | `detector.max_dn` | 65535 DN | SOLC-EUVST-MSSL-RP-0012 v2.0, Table 5-5: a 16-bit converter |
 | `detector.shutter` | true | SOLC-EUVST-MSSL-RP-0007 v1.2, Sec. 6.1.2: the SW CCD uses a mechanical shutter |
@@ -97,8 +97,8 @@ These settings are used by [full-CCD frames](../observe/full-ccd-frames.md). A r
 | `telescope.psf_params` | 3 pixels FWHM | Ugarte-Urra (2016), EIS Software Note 2 |
 | `detector.qe_euv` | 0.64 | EIS Software Note 2 |
 | `detector.qe_vis` | 0.65 | Marconi CCD42-20 test sheets of the EIS flight CCDs (2002), 0.61 to 0.65 at 500 and 650 nm |
-| Dark current against temperature, set in the code | the 293 K value times 1.14e6 T^3 exp(-9080/T), held at its 198 K value below 198 K | Teledyne e2v CCD42-40 BSI datasheet, 1B300000-A1A version 1 (January 2024), for a CCD of the same type as EIS's (advanced inverted mode); MSSL test results for holding it below 198 K |
-| `detector.read_noise_rms` | 5 electrons | Marconi CCD42-20 test sheets of the EIS flight CCDs (2002), the limit at 500 kHz. They measured 6.3 to 8.2 electrons, and eis_prep in SolarSoft uses 2.24 to 2.37 DN, about 14 to 15 electrons |
+| Dark current against temperature, set in the code | the 293 K value times 1.14e6 T^3 exp(-9080/T), held at its 198 K value below 198 K | Teledyne e2v CCD42-40 BSI datasheet, 1B300000-A1A version 1 (January 2024), for a CCD of the same type as EIS's (advanced inverted mode). The 198 K limit is the one from MSSL's tests of the EUVST-SW CCDs |
+| `detector.read_noise_rms` | 14.427 electrons | 2.29 DN times 6.3 electrons per DN, as in eispac (Weberg et al. 2023, JOSS, 8, 4914), measured with the shutter closed. EIS Software Note 1 gives a dark current error of 2.24 to 2.37 DN for the four CCD quadrants. On the ground, MSSL measured 9.9 to 13.9 electrons with the camera (MSSL/SLB-EIS/TN032.01), and the CCDs alone gave 6.3 to 8.2 electrons at 500 kHz (Marconi CCD42-20 test sheets, 2002) |
 | `detector.gain_e_per_dn` | 6.3 electrons per DN | eis_cal in SolarSoft, since April 2007 |
 | `detector.dark_current_293k` | 250 electrons per pixel per second | Marconi CCD42-20 test sheets of the EIS flight CCDs (2002), the limit at 20 Celsius. They measured 178 and 179 |
 | `detector.wvl_res` | 22.3 mA per pixel | eis_cal in SolarSoft, 22.332 mA for the long wavelength CCD and 22.317 mA for the short |

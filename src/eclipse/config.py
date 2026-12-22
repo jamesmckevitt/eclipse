@@ -419,7 +419,8 @@ def calculate_dark_current(temp: u.Quantity, q_d0_293k: u.Quantity, ccd_type: st
     """
     Dark current at a CCD temperature.
 
-    Temperatures below 198 K are taken as 198 K, from MSSL test results.
+    Temperatures below 198 K are taken as 198 K, the coldest at which MSSL's
+    CCD tests confirm the law.
 
     Parameters
     ----------
@@ -448,7 +449,7 @@ def calculate_dark_current(temp: u.Quantity, q_d0_293k: u.Quantity, ccd_type: st
         raise ValueError(f"Cannot calculate dark current at {temp_kelvin}. "
                        f"Maximum temperature is {max_temp}")
     
-    # Clamp at 198 K, from MSSL test results.
+    # MSSL's CCD tests confirm the law down to 198 K.
     if temp_kelvin < min_temp:
         temp_kelvin = min_temp
     
@@ -684,8 +685,9 @@ _CTE_SOURCE = ("A modelling choice. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1 requi
 _PAIR_ENERGY_SOURCE = ("Scholze et al. (1998), J. Appl. Phys. 84, 2926, for photons of 50 to "
                        "1500 eV; slope of -0.0131 per cent per K from Lowe and Sareen (2007), "
                        "Nucl. Instrum. Methods A 576, 367")
-_ROUGHNESS_SOURCE = ("SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1, the specification. "
-                     "RSC-2022035C, Sec. 5.2.1, estimates 0.6 nm from a coated engineering model")
+_ROUGHNESS_SOURCE = ("RSC-2022035C, Sec. 5.2.1, the current best estimate, from a coated "
+                     "engineering model. SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1, gives the "
+                     "specification, 0.3 nm")
 _EIS_TEST_SHEETS = "Marconi CCD42-20 test sheets of the EIS flight CCDs (2002)"
 
 
@@ -803,7 +805,7 @@ class Detector_SWC:
         Quantum efficiency for visible stray light and for EUV. Default 1.0
         and 0.76.
     read_noise_rms : u.Quantity
-        Read noise. Default 10 electron per pixel.
+        Read noise. Default 11 electron per pixel.
     dark_current_293k : u.Quantity
         Dark current at 293 K, scaled to `ccd_temperature` by the
         non-inverted mode law of :func:`calculate_dark_current`. Default
@@ -901,8 +903,9 @@ class Detector_SWC:
 
     ccd_temperature: u.Quantity = field(
         default=-60 * u.deg_C,
-        metadata={"source": "SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1. SOLC-EUVST-MSSL-RP-0007 "
-                            "v1.2, Sec. 5.5.2.1, gives a goal of -50 to -60 Celsius",
+        metadata={"source": "SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1, which gives below -45 "
+                            "Celsius as the operating range. SOLC-EUVST-MSSL-RP-0007 v1.2, "
+                            "Sec. 5.5.2.1, gives a goal of -50 to -60 Celsius",
                   "unit": "Celsius"})
     qe_vis: float = field(
         default=1.0,
@@ -914,10 +917,13 @@ class Detector_SWC:
                             "Angstrom. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.3 requires more "
                             "than 0.71"})
     read_noise_rms: u.Quantity = field(
-        default=10.0 * u.electron / u.pixel,
-        metadata={"source": "No document gives 10. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.7.1 "
-                            "requires 6 electrons rms; SOLC-EUVST-MSSL-RP-0005 v1.0, Table 9-1, "
-                            "gives 11 electrons as the worst case", "unit": "electrons"})
+        default=11.0 * u.electron / u.pixel,
+        metadata={"source": "SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, the CCD's maximum at 500 "
+                            "kHz, also used in SOLC-EUVST-MSSL-RP-0005 v1.0, Table 9-1. "
+                            "SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.7.1 requires 6 electrons rms of "
+                            "the CCD, and SOLC-EUVST-MSSL-TR-0008 v1.0, Table 6-4, measured about "
+                            "9 electrons from the engineering model electronics",
+                  "unit": "electrons"})
     dark_current: u.Quantity = field(init=False)
     dark_current_293k: u.Quantity = field(
         default=20000.0 * u.electron / (u.pixel * u.s),
@@ -1094,10 +1100,10 @@ class Detector_EIS:
     Hinode/EIS detector.
 
     The pixel, noise and gain settings of `Detector_SWC`, with EIS values:
-    quantum efficiency 0.64 for EUV and 0.65 for visible light, read noise 5
-    electron per pixel, 6.3 electron per DN, 22.3 mA per pixel and 1 arcsec
-    per pixel along the slit. `dark_current_293k` is 250 electron per pixel
-    per second, scaled by the advanced inverted mode law of
+    quantum efficiency 0.64 for EUV and 0.65 for visible light, read noise
+    14.427 electron per pixel, 6.3 electron per DN, 22.3 mA per pixel and 1
+    arcsec per pixel along the slit. `dark_current_293k` is 250 electron per
+    pixel per second, scaled by the advanced inverted mode law of
     :func:`calculate_dark_current`. `fano_factor`, `pair_energy_300k` and
     `pair_energy_slope` are as for `Detector_SWC`. There are no full-well,
     filter, shutter, focal plane or CCD read-out settings.
@@ -1114,12 +1120,16 @@ class Detector_EIS:
     qe_euv: float = field(default=0.64, metadata={"source": "EIS Software Note 2"})
     qe_vis: float = field(default=0.65, metadata={"source": _EIS_TEST_SHEETS + ", 0.61 to "
                                                       "0.65 at 500 and 650 nm"})
-    read_noise_rms: u.Quantity = field(default=5.0 * u.electron / u.pixel,
-                                       metadata={"source": _EIS_TEST_SHEETS + ", the limit at "
-                                                           "500 kHz. They measured 6.3 to 8.2 "
-                                                           "electrons, and eis_prep in SolarSoft "
-                                                           "uses 2.24 to 2.37 DN, about 14 to 15 "
-                                                           "electrons", "unit": "electrons"})
+    read_noise_rms: u.Quantity = field(
+        default=14.427 * u.electron / u.pixel,
+        metadata={"source": "2.29 DN times 6.3 electrons per DN, as in eispac (Weberg et al. "
+                            "2023, JOSS, 8, 4914), measured with the shutter closed. EIS "
+                            "Software Note 1 gives a dark current error of 2.24 to 2.37 DN for "
+                            "the four CCD quadrants. On the ground, MSSL measured 9.9 to 13.9 "
+                            "electrons with the camera (MSSL/SLB-EIS/TN032.01), and the CCDs "
+                            "alone gave 6.3 to 8.2 electrons at 500 kHz (Marconi CCD42-20 test "
+                            "sheets, 2002)",
+                  "unit": "electrons"})
     dark_current: u.Quantity = field(init=False)
     dark_current_293k: u.Quantity = field(
         default=250.0 * u.electron / (u.pixel * u.s),
@@ -1204,7 +1214,7 @@ class Telescope_EUVST:
         Aperture diameter. Half of the aperture area feeds the SW channel.
         Default 0.28 m.
     microroughness_sigma : u.Quantity
-        RMS roughness of the primary mirror. Default 0.3 nm.
+        RMS roughness of the primary mirror. Default 0.6 nm.
     filter : AluminiumFilter
         Filter. Default `AluminiumFilter()`.
     psf_type : str
@@ -1253,7 +1263,7 @@ class Telescope_EUVST:
         default=0.28 * u.m,
         metadata={"source": "RSC-2022021C, Optical Design Summary: entrance pupil 280 mm",
                   "unit": "m"})
-    microroughness_sigma: u.Quantity = field(default=0.3 * u.nm,
+    microroughness_sigma: u.Quantity = field(default=0.6 * u.nm,
                                              metadata={"source": _ROUGHNESS_SOURCE, "unit": "nm"})
     filter: AluminiumFilter = field(default_factory=AluminiumFilter)
     psf_type: str = "gaussian"

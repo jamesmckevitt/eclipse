@@ -58,7 +58,7 @@ detector:
   ccd_temperature: -60 Celsius
 
 telescope:
-  microroughness_sigma: 0.3 nm
+  microroughness_sigma: 0.6 nm
 
 filter:
   al_thickness: 1485 angstrom
