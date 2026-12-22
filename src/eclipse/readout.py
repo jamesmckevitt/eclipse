@@ -331,8 +331,8 @@ class ReadoutSequence:
         while the image area is cleared and read, which smears the frame.
     row_transfer_time : u.Quantity
         Time to move every row one step toward the register. Configurable in
-        flight; 15 us is the value in the SWC modes table and RP-0007 v1.2
-        Table 5-11.
+        flight; 15 us is from the read-out times of
+        SOLC-EUVST-MSSL-RP-0007 v1.2 Table 5-11.
     pixel_period : u.Quantity
         Time to move one pixel along the serial register and digitise it.
     serial_prescan, serial_image_pixels, serial_overscan : int

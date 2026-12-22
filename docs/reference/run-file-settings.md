@@ -67,7 +67,7 @@ This page lists every setting of a run file, with its default. You give a value 
 | `ccd_gap` | Space between the two CCDs | `1 mm` | - |
 | `row_transfer_time` | Time per row transfer | `15 us` | - |
 | `pixel_period` | Time per pixel along the serial register | `500 ns` | - |
-| `serial_prescan`, `serial_overscan` | Samples read before and after a row's image pixels | `50`, `20` | - |
+| `serial_prescan`, `serial_overscan` | Samples read before and after a row's image pixels | `50`, `16` | - |
 | `parallel_overscan_rows` | Rows read after the last image row | `16` | - |
 | `cte_parallel`, `cte_serial` | Charge transfer efficiency, for full-CCD frames; a run takes it as 1, and refuses any value but 1 or the default | `0.999993` | - |
 | `dispersion` | Wavelength in Angstrom against mm from the middle of the CCD gap, as polynomial coefficients | `[198.885944, 1.2516577, -1.361114e-4]` | - |

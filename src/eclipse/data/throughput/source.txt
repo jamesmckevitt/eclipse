@@ -1,5 +1,6 @@
 primary_mirror_coating_reflectance.dat and grating_reflection_efficiency.dat
-are from RSC-2022035A, EUVST Sensitivity Budget (13 Dec 2024).
+are from RSC-2022035A, EUVST Sensitivity Budget (13 Dec 2024). RSC-2022035C
+(1 June 2026) gives the same values.
 
 Aluminium, aluminium oxide, and carbon throughputs retrieved from:
 https://henke.lbl.gov/optical_constants/filter2.html

@@ -13,8 +13,8 @@ RSC numbers are SOLAR-C documents, and SOLC-EUVST-MSSL numbers are documents of 
 | `telescope.D_ap` | 0.28 m | RSC-2022021C, Optical Design Summary: entrance pupil 280 mm |
 | Half the aperture feeding the SW channel, set in the code | 0.5 | RSC-2022035C, Sec. 5.1, where half of the grating is for the short wavelengths and half for the long |
 | `telescope.microroughness_sigma` | 0.6 nm | RSC-2022035C, Sec. 5.2.1, the current best estimate, from a coated engineering model. SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1, gives the specification, 0.3 nm |
-| `telescope.pm_table` | packaged table | RSC-2022035A, Sensitivity Budget (13 Dec 2024) |
-| `telescope.grating_table` | packaged table | RSC-2022035A, Sensitivity Budget (13 Dec 2024) |
+| `telescope.pm_table` | packaged table | RSC-2022035C, Table 1, the current best estimate, unchanged from RSC-2022035A |
+| `telescope.grating_table` | packaged table | RSC-2022035C, Table 1, the current best estimate, unchanged from RSC-2022035A |
 | `telescope.psf_params`, through `telescope.field_of_view` | 0.423 arcsec along the slit for the default 280 x 280 arcsec field (0.195 and 0.161 for the smaller fields); 43.00 mA in wavelength with the 0.2 arcsec slit | RSC-2022021C |
 | `telescope.psf_slit_width` | 0.2 arcsec, the slit the spectral PSF above is given for | RSC-2022021C, Appendix A.2 |
 | `telescope.psf_across_slit` | none, so only the budget terms below across the slit | A modelling choice |
@@ -32,7 +32,7 @@ RSC numbers are SOLAR-C documents, and SOLC-EUVST-MSSL numbers are documents of 
 | --- | --- | --- |
 | `filter.al_thickness`, `filter.oxide_thickness` | 1485 and 95 Angstrom | SOLC-EUVST-MSSL-SP-0008 v1.0, a 1500 Angstrom film. McKevitt et al. (2026), PASJ, 78, 1524, Sec. 2.3.5.1, takes 1 per cent of it as oxide and adds 40 Angstrom of oxide on each side |
 | `filter.c_thickness` | 40 Angstrom | RSC-2022035C, Sec. 5.2.1, the current best estimate of the contamination, 20 Angstrom on each side |
-| `filter.mesh_throughput` | 0.8 | SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-2: 80% transmission, to be confirmed. Its effective area in Sec. 7.1.3 uses 0.81 |
+| `filter.mesh_throughput` | 0.8 | SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1, about 80 per cent open, from bars of 41 micron every 391 micron. SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-2, gives 80 per cent, and its effective area in Sec. 7.1.3 uses 0.81 |
 | `filter.al_table`, `filter.oxide_table`, `filter.c_table`, `filter.table_thickness` | packaged tables for 1000 Angstrom layers | Henke filter transmission calculator (henke.lbl.gov) |
 
 ## EUVST-SW detector
@@ -49,16 +49,16 @@ RSC numbers are SOLAR-C documents, and SOLC-EUVST-MSSL numbers are documents of 
 | `detector.qe_euv` | 0.76 | RSC-2022035C, Table 1, the current best estimate from 194 to 208 Angstrom. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.3 requires more than 0.71 |
 | `detector.qe_vis` | 1 | SOLC-EUVST-MSSL-RP-0013 v1.1, Sec. 10.3.1, which assumes 1 and gives about 0.6 for an uncoated CCD |
 | `detector.read_noise_rms` | 11 electrons | SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, the CCD's maximum at 500 kHz, also used in SOLC-EUVST-MSSL-RP-0005 v1.0, Table 9-1. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.7.1 requires 6 electrons rms of the CCD, and SOLC-EUVST-MSSL-TR-0008 v1.0, Table 6-4, measured about 9 electrons from the engineering model electronics |
-| `detector.gain_e_per_dn` | 2.78 electrons per DN | MSSL engineering model test results; SOLC-EUVST-MSSL-RP-0012 v2.0, Table 5-5, gives the same design value |
+| `detector.gain_e_per_dn` | 2.78 electrons per DN | SOLC-EUVST-MSSL-RP-0012 v2.0, Table 5-5, the design value |
 | `detector.dark_current_293k` | 20000 electrons per pixel per second | SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.7.3 (requirement) |
 | Dark current against temperature, set in the code | the 293 K value times 122 T^3 exp(-6400/T), held at its 198 K value below 198 K | Teledyne e2v CCD42-40 BSI datasheet, 1B300000-A1A version 1 (January 2024), for the law. MSSL's CCD tests confirm it down to 198 K (McKevitt et al. 2026, PASJ, 78, 1524) |
 | `detector.full_well` | 150000 electrons | Teledyne e2v CCD42-40 BSI datasheet, 1B300000-A1A version 1 (January 2024); SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.6.1 requires more than 100000, typically 150000. SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, gives 75000 typical for the image area |
 | `detector.max_dn` | 65535 DN | SOLC-EUVST-MSSL-RP-0012 v2.0, Table 5-5: a 16-bit converter |
 | `detector.shutter` | true | SOLC-EUVST-MSSL-RP-0007 v1.2, Sec. 6.1.2: the SW CCD uses a mechanical shutter |
 | `detector.filter_distance` | 250 mm | SOLC-EUVST-MSSL-RP-0005 v1.0, Sec. 6.5. SOLC-EUVST-MSSL-RP-0007 v1.2, Sec. 7.4.1, gives 244.22 mm |
-| `detector.row_transfer_time` | 15 us | SWC modes table; it gives the read-out times of SOLC-EUVST-MSSL-RP-0007 v1.2, Table 5-11 |
+| `detector.row_transfer_time` | 15 us | SOLC-EUVST-MSSL-RP-0007 v1.2, Table 5-11, whose read-out times follow from it |
 | `detector.pixel_period` | 500 ns | SOLC-EUVST-MSSL-RS-0002 v2.0 |
-| `detector.serial_prescan`, `detector.serial_overscan` | 50 and 20; each settable from 0 to 200 | SOLC-EUVST-MSSL-RS-0002 v2.0 for the range. The read-out times of SOLC-EUVST-MSSL-RP-0007 v1.2, Table 5-11, follow from 50 prescan and 16 overscan |
+| `detector.serial_prescan`, `detector.serial_overscan` | 50 and 16; each settable from 0 to 200 | SOLC-EUVST-MSSL-RP-0007 v1.2, Table 5-11, whose read-out times follow from them. SOLC-EUVST-MSSL-RS-0002 v2.0 gives the range |
 | `detector.parallel_overscan_rows` | 16 | SOLC-EUVST-MSSL-RP-0003 v1.4, Sec. 5.4.1, which gives 2064 rows, 16 more than the image |
 | `detector.cte_parallel`, `detector.cte_serial` | 0.999993 | SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1, the least allowed at -60 Celsius at the start of the mission. SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, gives 0.99999 as typical |
 

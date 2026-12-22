@@ -182,15 +182,15 @@ def test_charge_from_fe_xii_crosses_the_flare_lines_on_its_way_out():
 # ---------------------------------------------------------------------------
 
 def test_a_read_row_costs_the_whole_register():
-    # 50 prescan + 1024 image + 20 overscan samples at 500 ns per sample.
+    # 50 prescan + 1024 image + 16 overscan samples at 500 ns per sample.
     sequence = ReadoutSequence()
-    assert sequence.line_read_time.to_value(u.us) == pytest.approx(547.0)
+    assert sequence.line_read_time.to_value(u.us) == pytest.approx(545.0)
 
 
 def test_reading_every_row_takes_as_long_as_the_rows_cost():
     # 2048 image rows plus 16 parallel overscan rows, each moved and read.
     sequence = ReadoutSequence(windows=[])
-    expected = 2064 * (15.0e-6 + 547.0e-6)
+    expected = 2064 * (15.0e-6 + 545.0e-6)
     assert sequence.readout_duration(2048).to_value(u.s) == pytest.approx(expected)
 
 
@@ -200,7 +200,7 @@ def test_windows_pay_for_the_rows_they_read_and_dump_the_rest():
     windows = [(100 * i, 100 * i + 39) for i in range(16)]
     sequence = ReadoutSequence(windows=windows)
     read_rows = 16 * 40 + 16
-    expected = 2064 * 15.0e-6 + read_rows * 547.0e-6
+    expected = 2064 * 15.0e-6 + read_rows * 545.0e-6
     assert sequence.readout_duration(2048).to_value(u.s) == pytest.approx(expected)
 
 
@@ -539,7 +539,7 @@ def test_the_defaults_are_those_of_the_default_camera():
                  "dump_rows", "windows"):
         assert np.all(getattr(sequence, name) == getattr(from_det, name)), name
     # Values from the documents, so a change to either class is caught.
-    assert sequence.line_read_time.to_value(u.us) == pytest.approx(547.0)
+    assert sequence.line_read_time.to_value(u.us) == pytest.approx(545.0)
     assert fp.pixel_size.to_value(u.um) == pytest.approx(13.5)
 
 
@@ -845,7 +845,7 @@ def test_charge_still_in_the_register_after_the_overscan_is_warned_of():
     with pytest.warns(UserWarning, match="still in the serial register"):
         ReadoutSequence(serial_prescan=0, serial_image_pixels=2, serial_overscan=0,
                         cte_serial=0.9)
-    # The RP-0007 CTE with the camera's 20 overscan samples leaves nothing measurable.
+    # The RP-0007 CTE with the camera's 16 overscan samples leaves nothing measurable.
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         ReadoutSequence(cte_serial=0.99999)

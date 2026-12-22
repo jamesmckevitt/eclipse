@@ -670,16 +670,16 @@ _FILTER_THICKNESS_SOURCE = ("SOLC-EUVST-MSSL-SP-0008 v1.0, a 1500 Angstrom film.
                             "(2026), PASJ, 78, 1524, Sec. 2.3.5.1, takes 1 per cent of it as "
                             "oxide and adds 40 Angstrom of oxide on each side")
 _HENKE = "Henke filter transmission calculator (henke.lbl.gov)"
-_SENSITIVITY_BUDGET = "RSC-2022035A, Sensitivity Budget (13 Dec 2024)"
+_SENSITIVITY_BUDGET = ("RSC-2022035C, Table 1, the current best estimate, unchanged from "
+                       "RSC-2022035A")
 _SLIT_REQUIREMENTS = ("EUVST-CNR-REQ-001 v4.72, R-SA-GEO-30, 3.80 mm; TASI-SCE-SSS-0001 issue 1, "
                       "R-SA-SYS-REQ-1160, gives 4.07 mm")
 _FIDUCIALS = ("TASI-SCE-SSS-0001 issue 1, R-SA-SYS-REQ-1170; EUVST-CNR-REQ-001 v4.72, "
               "R-SA-GEO-40; direction from RSC-2022020A, RSC-2022021C, RSC-2023006A and "
               "NAOJ-TI-21015d")
 _SW_CCD_SPEC = "SOLC-EUVST-MSSL-SP-0001 v1.4"
-_SCAN_SOURCE = ("SOLC-EUVST-MSSL-RS-0002 v2.0 for the range. The read-out times of "
-                "SOLC-EUVST-MSSL-RP-0007 v1.2, Table 5-11, follow from 50 prescan and 16 "
-                "overscan")
+_SCAN_SOURCE = ("SOLC-EUVST-MSSL-RP-0007 v1.2, Table 5-11, whose read-out times follow from "
+                "them. SOLC-EUVST-MSSL-RS-0002 v2.0 gives the range")
 _CTE_SOURCE = ("SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1, the least allowed at -60 Celsius at the "
                "start of the mission. SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, gives 0.99999 as "
                "typical")
@@ -728,8 +728,10 @@ class AluminiumFilter:
                   "unit": "Angstrom"})
     mesh_throughput: float = field(
         default=0.8,
-        metadata={"source": "SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-2: 80% transmission, to be "
-                            "confirmed. Its effective area in Sec. 7.1.3 uses 0.81"})
+        metadata={"source": "SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1, about 80 per cent open, "
+                            "from bars of 41 micron every 391 micron. SOLC-EUVST-MSSL-RP-0007 "
+                            "v1.2, Table 6-2, gives 80 per cent, and its effective area in Sec. "
+                            "7.1.3 uses 0.81"})
     al_table: Path = field(default_factory=lambda: files('eclipse') / 'data' / 'throughput' / 'throughput_aluminium_1000_angstrom.dat',
                            metadata={"source": _HENKE})
     oxide_table: Path = field(default_factory=lambda: files('eclipse') / 'data' / 'throughput' / 'throughput_aluminium_oxide_1000_angstrom.dat',
@@ -844,14 +846,14 @@ class Detector_SWC:
         Default 1 mm.
     row_transfer_time : u.Quantity
         Time to move every row one step towards the serial register.
-        Default 15 us, as in the SWC modes table and the read-out times of
+        Default 15 us, from the read-out times of
         SOLC-EUVST-MSSL-RP-0007 v1.2 Table 5-11. Can be changed in flight.
     pixel_period : u.Quantity
         Time to move one pixel along the serial register and digitise it.
         Default 500 ns (SOLC-EUVST-MSSL-RS-0002 v2.0).
     serial_prescan, serial_overscan : int
         Samples each output digitises before and after the image pixels of
-        each row. Default 50 and 20. Each can be set in flight, from 0 to
+        each row. Default 50 and 16. Each can be set in flight, from 0 to
         200.
     parallel_overscan_rows : int
         Rows clocked and read after the last image row. Default 16.
@@ -930,8 +932,7 @@ class Detector_SWC:
                   "unit": "electrons per pixel per second"})
     gain_e_per_dn: u.Quantity = field(
         default=2.78 * u.electron / u.DN,
-        metadata={"source": "MSSL engineering model test results; SOLC-EUVST-MSSL-RP-0012 v2.0, "
-                            "Table 5-5, gives the same design value",
+        metadata={"source": "SOLC-EUVST-MSSL-RP-0012 v2.0, Table 5-5, the design value",
                   "unit": "electrons per DN"})
     max_dn: u.Quantity = field(
         default=65535 * u.DN / u.pixel,
@@ -979,8 +980,8 @@ class Detector_SWC:
         metadata={"source": "SOLC-EUVST-MSSL-RP-0007 v1.2, Sec. 7.1; RSC-2022021C", "unit": "mm"})
     row_transfer_time: u.Quantity = field(
         default=15.0 * u.us, kw_only=True,
-        metadata={"source": "SWC modes table; it gives the read-out times of "
-                            "SOLC-EUVST-MSSL-RP-0007 v1.2, Table 5-11", "unit": "us"})
+        metadata={"source": "SOLC-EUVST-MSSL-RP-0007 v1.2, Table 5-11, whose read-out times "
+                            "follow from it", "unit": "us"})
     pixel_period: u.Quantity = field(
         default=500.0 * u.ns, kw_only=True,
         metadata={"source": "SOLC-EUVST-MSSL-RS-0002 v2.0", "unit": "ns"})
@@ -988,7 +989,7 @@ class Detector_SWC:
         default=50, kw_only=True,
         metadata={"source": _SCAN_SOURCE})
     serial_overscan: int = field(
-        default=20, kw_only=True,
+        default=16, kw_only=True,
         metadata={"source": _SCAN_SOURCE})
     parallel_overscan_rows: int = field(
         default=16, kw_only=True,

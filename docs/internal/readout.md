@@ -58,7 +58,7 @@ from eclipse.readout import ReadoutSequence, windows_from_wavelengths
 windows = windows_from_wavelengths(fp, [(194.9 * u.Angstrom, 195.3 * u.Angstrom)])
 sequence = ReadoutSequence.from_detector(det, windows=windows, shutter=False)
 
-sequence.line_read_time       # 547 us, the register read of one row
+sequence.line_read_time       # 545 us, the register read of one row
 sequence.readout_duration(2048)
 ```
 
@@ -68,7 +68,7 @@ The shutter, the timing and the register layout are the camera's, so they come f
 
 - `shutter`: `True` keeps the chip dark outside the exposure, which is what an instrument run assumes. A configuration file with `shutter: false` is refused. `False` is the case this module is for, so `from_detector` also takes it as an argument.
 - `row_transfer_time`: 15 us by default, and can be changed in flight.
-- `pixel_period`, `serial_prescan`, `serial_overscan`: the register read, 50 + 1024 + 20 samples per output at 500 ns. The 1024 image pixels are half the detector's columns. Each output reads one half of the register. Both scans can be set between 0 and 200 in flight.
+- `pixel_period`, `serial_prescan`, `serial_overscan`: the register read, 50 + 1024 + 16 samples per output at 500 ns. The 1024 image pixels are half the detector's columns. Each output reads one half of the register. Both scans can be set between 0 and 200 in flight.
 - `parallel_overscan_rows`: rows moved and read after the last image row. Without a shutter they hold the smear, because their charge crosses the whole lit area on the way out, and little else. They therefore measure the smear almost directly.
 - `cte_parallel`, `cte_serial`: the charge transfer efficiency of a row transfer and of a transfer along the serial register, 0.999993 by default. See [Charge left behind](#charge-left-behind).
 
@@ -159,4 +159,4 @@ An instrument run does not model charge transfer and takes both efficiencies as 
 - **Vignetting shape.** The edge of the illuminated area is treated as a step.
 - **Dark current in the serial register.** A packet collects dark current while it is in the image area, not while it is read.
 - **Traps.** Charge is left behind in the same fraction whatever the packet holds. Real losses come from traps in the silicon. They take a larger fraction of a small packet than of a large one. There are also fewer of them once a packet's own charge, or a background such as the smear, has filled them. The traps that radiation damage adds in flight are not modelled either.
-- **Charge still in the register after the overscan.** Each row is read from an empty serial register, so charge that would only arrive with the next row is left out. `ReadoutSequence` warns when this is more than 1e-6 of the last image pixel's charge. With the camera's 20 overscan samples it is far below that for any `cte_serial` of 0.999 or more.
+- **Charge still in the register after the overscan.** Each row is read from an empty serial register, so charge that would only arrive with the next row is left out. `ReadoutSequence` warns when this is more than 1e-6 of the last image pixel's charge. With the camera's 16 overscan samples it is far below that for any `cte_serial` of 0.999 or more.
