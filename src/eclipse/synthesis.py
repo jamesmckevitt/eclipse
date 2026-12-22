@@ -25,7 +25,7 @@ from .synthesis_file import (SpectralLine, Synthesis, _pixel_edges, _to_length, 
 from .emission_measure import (EmissionMeasure, _read_emission_measure, is_emission_measure_file,
                                read_emission_measure_layout)
 from .band import (BAND_STEP, BandLines, IonLines, band_lines_for, band_spectra,
-                   band_wavelengths, same_temperatures)
+                   band_wavelengths, ion_contribution_function, same_temperatures)
 from .projection import PROJECTIONS, CurvedSkyView, SkyView, disk_geometry
 from .continuum import (CONTINUUM_PREFIX, compute_continuum_fiasco, continuum_spectra,
                         continuum_windows)
@@ -91,6 +91,19 @@ def create_atmosphere_ndcube(
                   unit=getattr(data, "unit", None))
 
 
+def _line_wavelengths(vel_grid: u.Quantity, wl0: u.Quantity) -> u.Quantity:
+    """Wavelengths in cm of a line at `wl0`, one for each velocity of `vel_grid`."""
+    return (vel_grid * wl0 / const.c + wl0).cgs
+
+
+def _bound_bound(ion) -> tuple:
+    """Wavelengths of an ion's bound-bound transitions, and whether CHIANTI has observed each."""
+    # CHIANTI stores theoretical wavelengths as negative numbers; fiasco
+    # gives them positive and marks observed ones with this flag.
+    bound = ion.transitions.is_bound_bound
+    return ion.transitions.wavelength[bound], np.asarray(ion.transitions.is_observed[bound])
+
+
 def _match_candidates(line_name: str, wavelengths_aa: np.ndarray, observed: np.ndarray) -> tuple:
     """
     Indices of the transitions matching `line_name`, and how they were matched.
@@ -124,62 +137,47 @@ def _match_candidates(line_name: str, wavelengths_aa: np.ndarray, observed: np.n
     return np.flatnonzero(distance == distance.min()), how
 
 
-def _ion_part(elem: str, stage: int, temperature_K: np.ndarray, densities, abundance: str,
-              lines, ion_kwargs: dict, step: int):
+def _ion_part(ion_name: str, temperature_K: np.ndarray, rows: np.ndarray, densities_cm3,
+              abundance: str, ion_kwargs: dict, step: int, g_tables: dict):
     """
-    G(T, N) of the transitions that could be one ion's requested lines, on part of the grid.
+    Fill in G(T, N) of one ion's candidate transitions at some of its temperatures.
 
-    fiasco is called on `step` temperatures at a time, and only the
-    candidate transitions are kept. Returns the candidates of each line, a
-    list per candidate of G on each chunk, (temperature, density), the
-    wavelengths and whether they are observed, the atomic number and the
-    database.
+    fiasco is called on `step` of the temperatures in `rows` at a time, and
+    the candidate transitions are written to those rows of `g_tables`.
+    Returns the number of temperatures at which levels were left out, and
+    log10 of the temperature from which the single-ion model is used, or None.
     """
-    import fiasco
-
-    g_parts = {}
-    for start in range(0, len(temperature_K), step):
-        ion = fiasco.Ion(f'{elem} {stage}', temperature_K[start:start + step] * u.K,
-                         abundance=abundance, **ion_kwargs)
-
-        g = ion.contribution_function(densities)
-        pe_ratio = ion.proton_electron_ratio
-        g = g * pe_ratio[:, np.newaxis, np.newaxis]
-
-        # The transitions do not depend on temperature, so the lines are
-        # matched once, on the first chunk.
-        if start == 0:
-            bound = ion.transitions.is_bound_bound
-            bb_wl = ion.transitions.wavelength[bound]
-            # CHIANTI stores theoretical wavelengths as negative numbers;
-            # fiasco gives them positive and marks observed ones with this
-            # flag.
-            observed = np.asarray(ion.transitions.is_observed[bound])
-            matches = {line_name: _match_candidates(line_name, bb_wl.to_value(u.AA), observed)
-                       for line_name, _ in lines}
-            g_parts = {(line_name, int(idx)): [] for line_name, (indices, _) in matches.items()
-                       for idx in indices}
-        for (line_name, idx), parts in g_parts.items():
-            parts.append(g[:, :, idx].to(u.erg * u.cm**3 / u.s).value)
+    dropped, single_ion = 0, None
+    for start in range(0, rows.size, step):
+        chunk = rows[start:start + step]
+        g, chunk_dropped, chunk_single_ion = ion_contribution_function(
+            ion_name, temperature_K[chunk], densities_cm3, abundance, ion_kwargs)
+        dropped += chunk_dropped
+        if single_ion is None:
+            single_ion = chunk_single_ion
+        for (line_name, idx), table in g_tables.items():
+            table[chunk] = g[:, :, idx].to(u.erg * u.cm**3 / u.s).value
         del g
-    return matches, g_parts, bb_wl, observed, int(ion.atomic_number), str(ion.hdf5_dbase_root)
+    return dropped, single_ion
 
 
 def _compute_single_ion(args):
     """G(T, N) of the requested lines of one ion, for a worker process.
 
     fiasco is imported here so each spawned process has its own HDF5
-    handles. With `temperature_chunk`, fiasco is called on that many
-    temperatures at a time and only the requested lines are kept, so memory
-    use is that of one chunk. Otherwise `n_threads` threads can each take
-    part of the temperatures."""
+    handles. G is worked out only where CHIANTI gives the ion an ionisation
+    fraction above zero, and is zero elsewhere, as the ion is absent. With
+    `temperature_chunk`, fiasco is called on that many temperatures at a
+    time and only the requested lines are kept, so memory use is that of one
+    chunk. Otherwise up to `n_threads` threads can each take part of the
+    temperatures."""
 
     import fiasco
     import logging
 
     (elem, stage, temperature_K, densities_cm3, abundance, lines,
      hdf5_dbase_root, temperature_chunk, n_threads) = args
-    densities = densities_cm3 / u.cm**3
+    ion_name = f'{elem} {stage}'
     n_temperatures = len(temperature_K)
     step = n_temperatures if temperature_chunk is None else temperature_chunk
 
@@ -198,33 +196,46 @@ def _compute_single_ion(args):
 
     try:
         with proton_electron_ratio_once(temperature_K) as shared:
+            # The transitions and the ionisation fractions are read once, on
+            # the whole grid; no level populations are worked out for this.
+            ion = fiasco.Ion(ion_name, temperature_K * u.K, abundance=abundance, **ion_kwargs)
+            bb_wl, observed = _bound_bound(ion)
+            matches = {line_name: _match_candidates(line_name, bb_wl.to_value(u.AA), observed)
+                       for line_name, _ in lines}
+            g_tables = {(line_name, int(idx)): np.zeros((n_temperatures, densities_cm3.size))
+                        for line_name, (indices, _) in matches.items() for idx in indices}
+            fraction = np.nan_to_num(np.asarray(ion.ionization_fraction, dtype=float))
+            present = np.flatnonzero(fraction > 0)
+            threads = min(n_threads, present.size // _LEAST_TEMPERATURES_PER_THREAD)
             # Without a shared ratio each thread would work it out again.
-            if n_threads > 1 and shared:
+            if threads > 1 and shared:
                 # The ratio of protons to electrons is worked out once, here,
-                # and the threads share it.
-                fiasco.Ion(f'{elem} {stage}', temperature_K * u.K, abundance=abundance,
-                           **ion_kwargs).proton_electron_ratio
-                spans = np.array_split(np.arange(n_temperatures), n_threads)
-                with ThreadPoolExecutor(n_threads) as pool:
+                # and the threads share it. Each thread fills in its own rows.
+                ion.proton_electron_ratio
+                spans = np.array_split(present, threads)
+                with ThreadPoolExecutor(threads) as pool:
                     parts = list(pool.map(
-                        lambda span: _ion_part(elem, stage, temperature_K[span], densities,
-                                               abundance, lines, ion_kwargs, span.size),
+                        lambda span: _ion_part(ion_name, temperature_K, span, densities_cm3,
+                                               abundance, ion_kwargs, span.size, g_tables),
                         spans))
             else:
-                parts = [_ion_part(elem, stage, temperature_K, densities, abundance, lines,
-                                   ion_kwargs, step)]
+                parts = [_ion_part(ion_name, temperature_K, present, densities_cm3, abundance,
+                                   ion_kwargs, step, g_tables)]
     finally:
         fiasco_logger.setLevel(prev_level)
 
-    matches, _, bb_wl, observed, atomic_number, database = parts[0]
+    dropped = sum(n for n, _ in parts)
+    # The coolest part beyond the level-resolved rates says where they stop.
+    starts = [log_t for _, log_t in parts if log_t is not None]
+    single_ion = min(starts) if starts else None
+
     results = {}
     for line_name, target_wl_aa in lines:
         target_wl = target_wl_aa * u.AA
         indices, how = matches[line_name]
         tables = {}
         for idx in indices:
-            g_tn = np.concatenate([g for _, g_parts, *_ in parts
-                                   for g in g_parts[(line_name, int(idx))]]).T
+            g_tn = g_tables[(line_name, int(idx))].T
             tables[int(idx)] = np.nan_to_num(g_tn, nan=0.0, posinf=0.0, neginf=0.0)
         # The matching transitions are summed into the line, which is placed
         # at the wavelength of the one with the largest G.
@@ -237,7 +248,7 @@ def _compute_single_ion(args):
             "transitions": list(tables),
             "transition_wl_aa": bb_wl[list(tables)].to_value(u.AA),
             "transition_g_tn": np.stack(list(tables.values())),
-            "atom": atomic_number,
+            "atom": int(ion.atomic_number),
             "ion": stage,
             "target_wl_cm": float(target_wl.to(u.cm).value),
             "matched_wl_aa": float(matched_wl.to(u.AA).value),
@@ -249,7 +260,10 @@ def _compute_single_ion(args):
             "candidate_wl_aa": np.unique(bb_wl[indices].to_value(u.AA)).tolist(),
             # Database the contribution functions came from; fiasco fills in
             # the fiascorc default if none was chosen.
-            "hdf5_dbase_root": database,
+            "hdf5_dbase_root": str(ion.hdf5_dbase_root),
+            "ion_name": ion.ion_name,
+            "dropped": dropped,
+            "single_ion": single_ion,
         }
     return results
 
@@ -430,12 +444,12 @@ def compute_goft_fiasco(
         pool_size = min(n_workers, n_ions)
         ctx = mp.get_context("spawn")
         print(f"  Parallel: {pool_size} workers for {n_ions} ions"
-              + (f", each with {n_threads} threads" if n_threads > 1 else ""))
+              + (f", each with up to {n_threads} threads" if n_threads > 1 else ""))
         with ctx.Pool(pool_size) as pool:
             all_results = pool.map(_compute_single_ion, worker_args)
     else:
         if n_threads > 1:
-            print(f"  {n_threads} threads share the ion's temperatures")
+            print(f"  Up to {n_threads} threads share the ion's temperatures")
         all_results = [_compute_single_ion(a) for a in tqdm(
             worker_args, desc="Computing G(T,N)", unit="ion"
         )]
@@ -443,6 +457,16 @@ def compute_goft_fiasco(
     # ---- collect results ----
     goft_dict: Dict[str, dict] = {}
     for result in all_results:
+        # What was done to work out the ion's populations, once per ion.
+        info = next(iter(result.values()), None)
+        if info is not None and info["dropped"]:
+            print(f"  {info['ion_name']}: levels nothing populates were left out at "
+                  f"{info['dropped']} temperatures, and the rest solved exactly")
+        if info is not None and info["single_ion"] is not None:
+            print(f"  {info['ion_name']}: CHIANTI's recombination and ionisation rates of each "
+                  f"level stop short of the hottest temperatures, so from log T "
+                  f"{info['single_ion']:.2f} its level populations are worked out with "
+                  f"fiasco's single-ion model, as for ions that have no such rates")
         for line_name, info in result.items():
             used = info["hdf5_dbase_root"]
             if dbase_root is not None and used != dbase_root:
@@ -508,6 +532,62 @@ def compute_goft_fiasco(
                 }
 
     return goft_dict, logT_grid.astype(precision), logN_grid.astype(precision)
+
+
+def _band_grid(args) -> tuple:
+    """The band to synthesise, its step and its wavelengths, in Angstrom, from `--band`."""
+    try:
+        band = tuple(u.Quantity(edge).to_value(u.Angstrom) for edge in args.band)
+        band_step = u.Quantity(args.band_step).to_value(u.Angstrom)
+    except (TypeError, ValueError, u.UnitConversionError):
+        raise ValueError(
+            f"--band takes two wavelengths, such as '169 Angstrom' '213.5 Angstrom', "
+            f"and --band-step one, such as '0.002 Angstrom'; got {args.band} and "
+            f"{args.band_step!r}.") from None
+    return band, band_step, band_wavelengths(band, band_step)
+
+
+def _windows_to_synthesise(line_name: Optional[str], settings) -> list:
+    """
+    Where a synthesis would put a line, worked out before the synthesis.
+
+    A line is placed at the brightest of CHIANTI's transitions matching its
+    name, which is known only once the contribution functions are. So there
+    is one window for each wavelength those transitions have, and the
+    synthesis uses one of them.
+
+    Parameters
+    ----------
+    line_name : str or None
+        Line name, such as `"O6_1031.912"`. Not used for a band, whose
+        spectrum is one window.
+    settings : argparse.Namespace or eclipse.raster.SynthesisSettings
+        Synthesis settings, such as those from `parse_arguments`.
+
+    Returns
+    -------
+    list of tuple
+        `(rest_wavelength, wavelengths)` of each window. Empty if fiasco's
+        CHIANTI database is not built yet.
+    """
+    if getattr(settings, "band", None):
+        grid = (_band_grid(settings)[2] * u.Angstrom).to(u.cm)
+        return [(grid[grid.size // 2], grid)]
+
+    import fiasco
+
+    root = settings.hdf5_dbase_root or fiasco.defaults["hdf5_dbase_root"]
+    if not Path(root).is_file():
+        return []
+    elem, stage, _ = _parse_line_name(line_name)
+    # The wavelengths do not depend on the temperature.
+    ion = fiasco.Ion(f"{elem} {stage}", [1e6] * u.K, hdf5_dbase_root=root)
+    wavelengths, observed = _bound_bound(ion)
+    wavelengths = wavelengths.to_value(u.AA)
+    matching, _ = _match_candidates(line_name, wavelengths, observed)
+    vel_grid = velocity_grid(u.Quantity(settings.vel_res), u.Quantity(settings.vel_lim))
+    rest = np.unique(wavelengths[matching]) * u.AA.to(u.cm) * u.cm
+    return [(wl0, _line_wavelengths(vel_grid, wl0)) for wl0 in rest]
 
 
 ##############################################################################
@@ -1115,7 +1195,7 @@ def synthesise_spectra(
     """
     vel_grid = _spectral_velocity_grid(vel_grid)
     for line, data in tqdm(goft.items(), desc="spectra", unit="line", leave=False):
-        data["wl_grid"] = (vel_grid * data["wl0"] / const.c + data["wl0"]).cgs
+        data["wl_grid"] = _line_wavelengths(vel_grid, data["wl0"])
         _warn_of_transitions_beyond(line, data, data["wl_grid"])
         if "blend" in data and "blend_g" not in data:
             raise ValueError(f"{line} is made of several transitions, so it needs the G of "
@@ -1265,7 +1345,7 @@ def _synthesise_by_rows(lines: Dict[str, dict], logT_cube: np.ndarray, logN_cube
     avg_ne = np.empty((n_rows, n_cols, nT))
     profiles = {}
     for name, data in lines.items():
-        data["wl_grid"] = (vel_grid * data["wl0"] / const.c + data["wl0"]).cgs
+        data["wl_grid"] = _line_wavelengths(vel_grid, data["wl0"])
         data["g"] = np.empty((n_rows, n_cols, nT), dtype=precision)
         data["si"] = np.zeros((n_rows, n_cols, vel_grid.size), dtype=precision)
         _warn_of_transitions_beyond(name, data, data["wl_grid"])
@@ -1820,7 +1900,7 @@ def _synthesise_emission_measure(args, precision: type, band, band_grid, band_st
                 f"part of its light is left out. Set --vel-lim wide enough for it.",
                 UserWarning, stacklevel=2)
         for name, info in goft.items():
-            grid = (window * info["wl0"] / const.c + info["wl0"]).cgs
+            grid = _line_wavelengths(window, info["wl0"])
             _warn_of_transitions_beyond(name, info, grid)
             # One line needs no workers.
             spectra = band_spectra(_line_as_band(info, logT_grid, logN_grid, args.abundance),
@@ -2493,15 +2573,7 @@ def main(args=None) -> None:
             raise ValueError(
                 "Give --lines or --band, not both: a run or a frame adds up everything a "
                 "synthesis file holds, so a line in both would be counted twice.")
-        try:
-            band = tuple(u.Quantity(edge).to_value(u.Angstrom) for edge in args.band)
-            band_step = u.Quantity(args.band_step).to_value(u.Angstrom)
-        except (TypeError, ValueError, u.UnitConversionError):
-            raise ValueError(
-                f"--band takes two wavelengths, such as '169 Angstrom' '213.5 Angstrom', "
-                f"and --band-step one, such as '0.002 Angstrom'; got {args.band} and "
-                f"{args.band_step!r}.") from None
-        band_grid = band_wavelengths(band, band_step)
+        band, band_step, band_grid = _band_grid(args)
     elif not args.lines:
         raise ValueError("Name the --lines to synthesise, or a --band.")
     for name in args.lines or []:
@@ -2767,7 +2839,7 @@ def main(args=None) -> None:
             windows = {f"{CONTINUUM_PREFIX}_{band_grid[0]:.4f}-{band_grid[-1]:.4f}":
                        (band_grid * u.Angstrom).to(u.cm)}
         else:
-            windows = continuum_windows([(vel_grid * info["wl0"] / const.c + info["wl0"]).cgs
+            windows = continuum_windows([_line_wavelengths(vel_grid, info["wl0"])
                                          for info in goft.values()])
         print(f"Computing the continuum over {len(windows)} window"
               f"{'' if len(windows) == 1 else 's'} via fiasco ({print_mem()})")

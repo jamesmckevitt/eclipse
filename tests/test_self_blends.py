@@ -49,6 +49,8 @@ class _Transitions:
 class _Ion:
     """Enough of fiasco.Ion for Fe X; its G does not depend on temperature."""
 
+    ion_name = "Fe 10"
+
     def __init__(self, name, temperature, abundance=None, hdf5_dbase_root=None):
         self.temperature = temperature
         self.atomic_number = 26
@@ -62,6 +64,10 @@ class _Ion:
     @property
     def proton_electron_ratio(self):
         return np.full(self.temperature.size, PE_RATIO)
+
+    @property
+    def ionization_fraction(self):
+        return np.full(self.temperature.size, 0.5)
 
 
 @pytest.fixture

@@ -14,10 +14,14 @@ from itertools import product as itertools_product
 from pathlib import Path
 import astropy.units as u
 
-from .config import AluminiumFilter, Detector_SWC, Detector_EIS, Telescope_EUVST, Telescope_EIS, Simulation, check_pinhole_lists, _load_throughput_table
-from .config import _FOCAL_PLANE_SETTINGS, _old_names_used, _same_setting
-from .data_processing import (_whole_pixels, crop_to_the_slit, load_atmosphere, rebin_atmosphere,
-                              create_uniform_intensity_cube, pad_spectral_axis, rebin_spectra)
+from .config import (AluminiumFilter, Detector_SWC, Detector_EIS, Detector_LW,
+                     Telescope_EUVST, Telescope_EIS, Telescope_EUVST_LW, Simulation,
+                     check_pinhole_lists, _load_throughput_table)
+from .config import _FOCAL_PLANE_SETTINGS, _old_names_used, _refuse_sw_settings, _same_setting
+from .config import LW_BAND_COVERAGE, check_lw_wavelength, lw_band_of
+from .data_processing import (_whole_pixels, _window_pixels, crop_to_the_slit, load_atmosphere,
+                              rebin_atmosphere, create_uniform_intensity_cube,
+                              pad_spectral_axis, rebin_spectra)
 from .raster import AtmosphereSeries, RasterSynthesiser, SynthesisRaster, SynthesisSeries
 from .atmosphere import _is_pickle
 from .deprecated import _check_dynamic_mode_synthesis
@@ -145,6 +149,115 @@ _FITTING_COMPONENT_KEYS = {"wavelength", "tie_center", "tie_width",
                            "width_limits"}
 
 
+# The detector and telescope each instrument is observed with.
+_INSTRUMENT_CLASSES = {
+    "SWC": (Detector_SWC, Telescope_EUVST),
+    "LW": (Detector_LW, Telescope_EUVST_LW),
+    "EIS": (Detector_EIS, Telescope_EIS),
+}
+
+
+def _check_lw_config(det_fixed: dict, det_sweep: dict, tel_fixed: dict, tel_sweep: dict,
+                     sim_fixed: dict, sim_sweep: dict, any_pinhole_key) -> None:
+    """
+    Check what only an LW config can get wrong, and give the detector and telescope one band.
+
+    The band and diffraction order are fields of both Detector_LW and
+    Telescope_EUVST_LW, since each needs them, but they describe one
+    observation. Written in either section they are copied to the other, and
+    written differently in both they are refused. They cannot be swept, as a
+    line lands on one band in one order.
+    """
+    for key in ("band", "order"):
+        if key in det_sweep or key in tel_sweep:
+            raise ValueError(
+                f"The LW {key} cannot be swept: a line lands on one band, in one order. "
+                f"Run one config per band.")
+        if key in det_fixed and key in tel_fixed:
+            if str(det_fixed[key]).upper() != str(tel_fixed[key]).upper():
+                raise ValueError(
+                    f"detector.{key} is {det_fixed[key]!r} but telescope.{key} is "
+                    f"{tel_fixed[key]!r}. They describe the same observation, so give "
+                    f"it once, in either section.")
+        elif key in det_fixed:
+            tel_fixed[key] = det_fixed[key]
+        elif key in tel_fixed:
+            det_fixed[key] = tel_fixed[key]
+    vis_sl = sim_sweep.get("vis_sl", [sim_fixed.get("vis_sl", 0)])
+    if any(np.any(u.Quantity(value).value != 0) for value in vis_sl):
+        raise ValueError("The LW detector does not respond to visible light, so vis_sl must be 0 "
+                         "for LW.")
+    _refuse_sw_settings(lambda key: sim_fixed.get(key) or True in sim_sweep.get(key, []))
+    if (any_pinhole_key or sim_fixed.get("enable_pinholes")
+            or any(sim_sweep.get("enable_pinholes", []))
+            or "pinhole_visible_wavelength" in sim_fixed
+            or "pinhole_visible_wavelength" in sim_sweep):
+        raise ValueError(
+            "Pinhole effects are not supported for LW: the pinholes are holes in the SW "
+            "filter. Remove enable_pinholes, pinhole_sizes, pinhole_positions, "
+            "pinhole_positions_spectral, pinhole_wavelengths and "
+            "pinhole_visible_wavelength, or run this config against SWC.")
+
+
+def _check_lw_sections(config: dict) -> None:
+    """Check an LW configuration's settings, as a run does before it loads anything."""
+    pinholes = _parse_pinhole_config(config)
+    sim_fixed, sim_sweep = _parse_section(config.get("simulation", {}), "simulation")
+    det_fixed, det_sweep = _parse_section(config.get("detector", {}), "detector")
+    tel_fixed, tel_sweep = _parse_section(config.get("telescope", {}), "telescope")
+    _check_lw_config(det_fixed, det_sweep, tel_fixed, tel_sweep, sim_fixed, sim_sweep,
+                     any(pinholes))
+
+
+def _lw_band_and_order(wavelength: u.Quantity, given: dict, hint: str = "") -> dict:
+    """
+    LW band and order a line lands on.
+
+    A band or order in `given` is used instead, once checked against the
+    line. `hint` is added to the message when the line lands on no LW
+    detector.
+    """
+    wavelength = u.Quantity(wavelength).to(u.AA)
+    found = lw_band_of(wavelength)
+    if found is None:
+        ranges = ", ".join(f"{band} in order {order} {low:.1f}-{high:.1f}"
+                           for (band, order), (low, high) in LW_BAND_COVERAGE.items())
+        raise ValueError(f"The observed line, {wavelength:.3f}, lands on no EUVST LW detector, "
+                         f"which records {ranges} Angstrom.{hint}")
+    band = {"band": given.get("band", found[0]), "order": given.get("order", found[1])}
+    check_lw_wavelength(wavelength, band["band"], band["order"])
+    return band
+
+
+def _check_lw_window(wavelengths: u.Quantity, tel, det, slit_width: u.Quantity) -> None:
+    """Refuse spectra at `wavelengths` that the LW observation would refuse, as it lays them out."""
+    pixels = _window_pixels(wavelengths, tel, det, slit_width)
+    try:
+        check_lw_wavelength(pixels, tel.band, tel.order)
+    except ValueError as error:
+        raise ValueError(
+            f"The observed window, {pixels[0].to_value(u.AA):.3f} to "
+            f"{pixels[-1].to(u.AA):.3f}, reaches past where ECLIPSE can observe. {error} "
+            f"Synthesise a narrower window, with a smaller vel_lim or a narrower band.") from None
+
+
+def _accepted(check, values: list) -> list:
+    """
+    What `check` returns for each of `values` it accepts.
+
+    If it refuses them all, the first ValueError is raised.
+    """
+    accepted, refusals = [], []
+    for value in values:
+        try:
+            accepted.append(check(value))
+        except ValueError as error:
+            refusals.append(error)
+    if not accepted:
+        raise refusals[0]
+    return accepted
+
+
 def _dataclass_keys(cls) -> set:
     """Constructor argument names of a config dataclass."""
     return {f.name for f in dataclasses.fields(cls) if f.init}
@@ -175,7 +288,7 @@ def _validate_config_keys(config: dict, instrument: str) -> None:
     config : dict
         Parsed YAML config.
     instrument : str
-        `"SWC"` or `"EIS"`, which have different detector and telescope
+        `"SWC"`, `"LW"` or `"EIS"`, each with its own detector and telescope
         parameters.
 
     Raises
@@ -184,18 +297,16 @@ def _validate_config_keys(config: dict, instrument: str) -> None:
         If the instrument is not supported, a key is not read, or a section
         that is present is not a mapping.
     """
-    # First, as the valid keys depend on it and main() treats anything but SWC
-    # as EIS.
-    if instrument not in ("SWC", "EIS"):
+    # First, as the valid keys depend on it.
+    if instrument not in _INSTRUMENT_CLASSES:
         raise ValueError(
-            f"Unknown instrument '{instrument}'. Supported values: 'SWC', 'EIS'."
+            f"Unknown instrument '{instrument}'. Supported values: 'SWC', 'LW', 'EIS'."
         )
 
-    det_class = Detector_EIS if instrument == "EIS" else Detector_SWC
+    det_class, tel_class = _INSTRUMENT_CLASSES[instrument]
     # Old names, such as _dark_current_293k, still work, with a FutureWarning.
     det_keys = _dataclass_keys(det_class) | set(det_class._OLD_NAMES)
-    tel_keys = _dataclass_keys(Telescope_EIS if instrument == "EIS"
-                               else Telescope_EUVST)
+    tel_keys = _dataclass_keys(tel_class)
     fil_keys = _dataclass_keys(AluminiumFilter)
 
     # The filter comes from the top-level 'filter:' section, not this one.
@@ -598,7 +709,7 @@ def _top_level_settings(config, source: str, _mpi_rank: int, _mpi_size: int) -> 
         )
     instrument = config.get("instrument", "SWC")
     if not isinstance(instrument, str):
-        raise ValueError(f"'instrument' must be SWC or EIS, got {instrument!r}.")
+        raise ValueError(f"'instrument' must be SWC, LW or EIS, got {instrument!r}.")
     instrument = instrument.upper()
 
     # Before anything is loaded, so a bad config fails at once.
@@ -750,24 +861,26 @@ def run_config(config: dict, name: str, *, source: str | None = None,
     return _run_config(config, name, source=source, debug=debug)
 
 
-def _check_config(config: dict, source: str, *, synthesis_made: bool = True) -> None:
+def _check_config(config: dict, source: str, *, to_synthesise=None) -> None:
     """
     Check a configuration's settings as `run_config` does, without observing.
 
     The configuration objects of every combination are built, so a value
-    the observation would refuse is refused now. With `synthesis_made`
-    False, the `synthesis_file` is still to be made by ECLIPSE, and the
-    checks that read it wait until it is observed.
+    the observation would refuse is refused now. `to_synthesise` holds the
+    arguments of the synthesis, from `synthesis.parse_arguments`, if
+    ECLIPSE is still to make the `synthesis_file`. The checks that read the
+    file then wait until it is observed.
     """
     # The observation reports its settings and warnings when it runs.
     with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()):
         warnings.simplefilter("ignore")
-        _run_config(config, source, source=source, check=True, synthesis_made=synthesis_made)
+        _run_config(config, source, source=source, check=True, to_synthesise=to_synthesise)
 
 
 def _run_config(config: dict, name: str, *, source: str | None = None, debug: bool = False,
-                check: bool = False, synthesis_made: bool = True) -> Path | None:
+                check: bool = False, to_synthesise=None) -> Path | None:
     """`run_config`, or with `check` only its checks; see `_check_config`."""
+    synthesis_made = to_synthesise is None
     source = name if source is None else source
     results_path = Path(f"run/result/{name}.h5")
 
@@ -831,6 +944,10 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
         synthesis_file = config.get("synthesis_file", DEFAULT_SYNTHESIS_FILE)
         synthesis_is_hdf5 = True
         reference_line = config.get("reference_line")
+        if reference_line is None and to_synthesise.lines:
+            # An empty reference_line takes the file's first line, which is
+            # the first one synthesised.
+            reference_line = to_synthesise.lines[0]
     else:
         synthesis_file = config.get("synthesis_file", DEFAULT_SYNTHESIS_FILE)
         # Fall back to the pickle older versions wrote when the synthesis file
@@ -874,7 +991,7 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
     det_fixed, det_sweep = _parse_section(config.get("detector", {}), "detector")
     # An old name, such as _dark_current_293k, is recorded as the config gives
     # it and passed to the detector under its new one.
-    det_renamed = _old_names_used(Detector_EIS if instrument == "EIS" else Detector_SWC,
+    det_renamed = _old_names_used(_INSTRUMENT_CLASSES[instrument][0],
                                   {**det_fixed, **det_sweep}, "detector.", error=ValueError)
     tel_fixed, tel_sweep = _parse_section(config.get("telescope", {}), "telescope")
     fil_fixed, fil_sweep = _parse_section(config.get("filter", {}), "filter")
@@ -931,6 +1048,51 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
             "so like psf_params it takes a single value and cannot be swept.")
 
     # Instrument-specific validation
+    if instrument == "LW" and config.get("filter"):
+        warnings.warn(
+            "The 'filter:' section describes SWC's filter and is ignored for LW, which has "
+            "no filter.",
+            UserWarning,
+        )
+        fil_fixed, fil_sweep = {}, {}
+    lw_windows = []
+    if instrument == "LW":
+        _check_lw_config(det_fixed, det_sweep, tel_fixed, tel_sweep, sim_fixed, sim_sweep,
+                         pinhole_sizes or pinhole_positions or pinhole_positions_spectral
+                         or pinhole_wavelengths)
+        # Where the observed line can be: its rest wavelength, and the
+        # wavelengths of its spectra where they are known.
+        if uniform_intensity_mode:
+            places = [(uniform_rest_wavelength, None)]
+        elif synthesis_series_mode or (not raster_mode and synthesis_made
+                                       and synthesis_is_hdf5):
+            path = series_paths[0] if synthesis_series_mode else synthesis_file
+            line = read_synthesis_layout(path, reference_line)["lines"][reference_line]
+            places = [(line["rest_wavelength"], line["wavelength"])]
+        else:
+            from .synthesis import _parse_line_name, _windows_to_synthesise
+            settings = synthesis_settings if atmosphere_series_mode else to_synthesise
+            places = [] if settings is None else _windows_to_synthesise(reference_line, settings)
+            if not places and reference_line is not None:
+                # In a synthesis pickle, or without the CHIANTI database, only
+                # the line's name says where it is.
+                places = [(_parse_line_name(reference_line)[2] * u.AA, None)]
+        hint = ("" if not uniform_intensity_mode or "rest_wavelength" in config else
+                f" rest_wavelength was left at its default, {uniform_rest_wavelength}, an SW "
+                f"line; give the LW line's.")
+        # The band and order the line lands on, unless given; a given one is
+        # checked against the line. The first line of a pickle, which an empty
+        # reference_line takes, is not known until the pickle is read.
+        if places:
+            found = _accepted(
+                lambda place: (_lw_band_and_order(place[0], det_fixed, hint), place[1]), places)
+            band = found[0][0]
+            lw_windows = [wavelengths for _, wavelengths in found if wavelengths is not None]
+            det_fixed.update(band)
+            tel_fixed.update(band)
+            observed = "" if uniform_intensity_mode else f"{reference_line}, "
+            at = f"at {u.Quantity(places[0][0]).to(u.AA):.3f}, " if len(places) == 1 else ""
+            print(f"  Observing {observed}{at}in {band['band']}, order {band['order']}")
     if instrument == "EIS":
         if config.get("filter"):
             warnings.warn(
@@ -1037,9 +1199,11 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
     for attr in _SIM_DEFAULTED:
         if attr not in sim_fixed and attr not in sim_sweep:
             sim_fixed[attr] = sim_defaults[attr]
-    det_class = Detector_EIS if instrument == "EIS" else Detector_SWC
-    det_defaults = {f.name: f.default for f in dataclasses.fields(det_class)}
-    if "ccd_temperature" not in det_fixed and "ccd_temperature" not in det_sweep:
+    det_defaults = {f.name: f.default
+                    for f in dataclasses.fields(_INSTRUMENT_CLASSES[instrument][0])}
+    # The LW detector has an APS temperature instead, with its own default.
+    if ("ccd_temperature" in det_defaults and "ccd_temperature" not in det_fixed
+            and "ccd_temperature" not in det_sweep):
         det_fixed["ccd_temperature"] = det_defaults["ccd_temperature"]
 
     def _swept(*attrs):
@@ -1060,6 +1224,13 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
             warnings.warn(
                 "The EIS PSF is not well understood. We use a symmetrical Gaussian kernel with "
                 "a FWHM of 3 pixels from Ugarte-Urra (2016) EIS Software Note 2.",
+                UserWarning,
+            )
+        elif instrument == "LW":
+            warnings.warn(
+                "The LW PSF is a Gaussian with the band's worst-case spatial and spectral "
+                "resolution from the optical design, RSC-2022021C. Final PSF will be measured "
+                "before launch.",
                 UserWarning,
             )
 
@@ -1106,7 +1277,7 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
     for attr, vals in tel_sweep.items():
         sweep_dims[f"telescope.{attr}"] = vals
     for attr, vals in fil_sweep.items():
-        if instrument != "EIS":
+        if instrument == "SWC":
             sweep_dims[f"filter.{attr}"] = vals
 
     def _dimensions():
@@ -1186,6 +1357,10 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
             tel_kwargs["filter"] = fil
             tel = Telescope_EUVST(**tel_kwargs)
             det = Detector_SWC(**all_det) if all_det else Detector_SWC()
+        elif instrument == "LW":
+            fil = None
+            tel = Telescope_EUVST_LW(**all_tel)
+            det = Detector_LW(**all_det)
         else:
             fil = None
             tel_kwargs = {k: v for k, v in all_tel.items() if k != "filter"}
@@ -1272,12 +1447,21 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
     # Check every combination before running any, as results are saved only
     # at the end.
     for combo_values in _combinations():
-        _, _, _, _, tel, _, _ = _combination(combo_values)
+        _, _, _, _, tel, det, sim = _combination(combo_values)
+        if lw_windows:
+            _accepted(lambda wavelengths: _check_lw_window(wavelengths, tel, det, sim.slit_width),
+                      lw_windows)
     # Read the throughput tables now too. They cannot be swept, so the last
     # combination's are every combination's.
     if instrument == "SWC":
         for table in (tel.pm_table, tel.grating_table, tel.filter.al_table,
                       tel.filter.oxide_table, tel.filter.c_table):
+            _load_throughput_table(table)
+    elif instrument == "LW":
+        tables = [tel.pm_table, tel.grating_table_1st, tel.grating_table_2nd]
+        tables += [tel.contamination_table] if tel.contamination_factor is None else []
+        tables += [det.qe_table] if det.qe_euv is None else []
+        for table in tables:
             _load_throughput_table(table)
 
     # A uniform intensity has no position along the slit for the fiducials
@@ -1577,7 +1761,7 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
         if not combo and offchip_bin_slit == 1 and not (raster_mode and raster_plan.repeats > 1):
             print("  (single combination - all parameters fixed)")
         print(f"  Calculated dark current: {DET.dark_current:.2e}")
-        if instrument == "SWC":
+        if instrument in ("SWC", "LW"):
             print(f"  Microroughness sigma: {TEL.microroughness_sigma}")
         if enable_pinholes and pinhole_sizes:
             print(f"  Pinhole sizes: {pinhole_sizes}")

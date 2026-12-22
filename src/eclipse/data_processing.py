@@ -408,6 +408,18 @@ def _through_the_optics(tel, sim) -> bool:
     return True
 
 
+def _window_pixels(wavelengths: u.Quantity, tel, det, slit_width: u.Quantity) -> u.Quantity:
+    """
+    Wavelengths in cm of the detector pixels that a window's spectra are laid onto.
+
+    The pixels cover `wavelengths`, and extend
+    :func:`~eclipse.radiometric.spectral_psf_margin` further at each end.
+    """
+    step = (det.wvl_res * u.pix).to_value(u.cm)
+    return _spectral_grid(wavelengths.to_value(u.cm), step,
+                          spectral_psf_margin(tel, det, slit_width)) * u.cm
+
+
 def _spectra_on_the_detector(data: np.ndarray, spectral_world: u.Quantity, det, sim,
                              tel) -> tuple:
     """
@@ -416,9 +428,8 @@ def _spectra_on_the_detector(data: np.ndarray, spectral_world: u.Quantity, det, 
     The spectra go from their own wavelengths onto the pixels, through the
     spectral PSF if `sim.psf` is on. Blurring on the pixels instead, as the
     Monte Carlo does for a cube without `psf_applied`, would move a line
-    narrower than a pixel toward its middle. The pixels extend
-    :func:`~eclipse.radiometric.spectral_psf_margin` further at each end,
-    as :func:`pad_spectral_axis` does for a PSF on the pixels.
+    narrower than a pixel toward its middle. The pixels are those of
+    `_window_pixels`, which :func:`pad_spectral_axis` gives a PSF on the pixels.
 
     Each wavelength's light is converted to photons at that wavelength
     (:func:`~eclipse.radiometric.photons_per_energy`) before the blur. The
@@ -434,11 +445,11 @@ def _spectra_on_the_detector(data: np.ndarray, spectral_world: u.Quantity, det, 
     cube's photon `meta` entries, named as in
     :func:`~eclipse.radiometric._carry_photon_meta`.
     """
-    step = (det.wvl_res * u.pix).to_value(u.cm)
     centres = spectral_world.to_value(u.cm)
-    grid = _spectral_grid(centres, step, spectral_psf_margin(tel, det, sim.slit_width))
-    spectra, meta = _cells_onto_pixels(data, centres, _bin_edges(centres), grid, det, sim, tel)
-    return spectra, grid * u.cm, meta
+    grid = _window_pixels(spectral_world, tel, det, sim.slit_width)
+    spectra, meta = _cells_onto_pixels(data, centres, _bin_edges(centres), grid.value, det, sim,
+                                       tel)
+    return spectra, grid, meta
 
 
 def _cells_onto_pixels(data, centres: np.ndarray, cells: np.ndarray, grid: np.ndarray, det,

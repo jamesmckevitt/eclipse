@@ -4,13 +4,41 @@ This page describes the parts of the instrument model that have settings of thei
 
 ## The instruments
 
-You choose the instrument with `instrument:`. `SWC` is the short wavelength channel of SOLAR-C/EUVST, and is the default. `EIS` is Hinode/EIS.
+You choose the instrument with `instrument:`. `SWC` is the short wavelength channel of SOLAR-C/EUVST, and is the default. `LW` is the long wavelength channel of EUVST. `EIS` is Hinode/EIS.
 
 ### EUVST-SW
 
 The default settings describe EUVST-SW, as in [McKevitt et al. (2026), PASJ 78, 1524](https://academic.oup.com/pasj/article/78/4/1524/8731000). Its slits are 0.2, 0.4, 0.8 and 1.6 arcsec wide. A wider slit gives coarser pixels across the slit:
 
 ![The core of the active region, 30 arcsec across, through the 0.2, 0.4, 0.8 and 1.6 arcsec slits](images/example-slits.png)
+
+### EUVST-LW
+
+The LW channel records three bands. It records LW2 and LW3 in second order as well, so each of these has two ranges of wavelength:
+
+| Band | First order (Angstrom) | Second order (Angstrom) |
+| --- | --- | --- |
+| `LW1` | 709.5 - 851.4 | |
+| `LW2` | 919.1 - 1049.0 | 459.5 - 524.5 |
+| `LW3` | 1108.3 - 1225.4 | 554.1 - 612.7 |
+
+The ranges do not overlap, so ECLIPSE can work out the band and the order from the line you observe. For example, to observe Si XII 499.41, which is in LW2 in second order:
+
+```yaml
+instrument: LW
+uniform_intensity: 50 erg / (s cm2 sr)
+rest_wavelength: 499.406 AA
+```
+
+You can also set `band` and `order` yourself, in the `detector:` or the `telescope:` section. ECLIPSE then checks them against the line.
+
+A run observes the window of one line, so it records one band in one order, and it prints which. The line is that of the single intensity, or the `reference_line` of a synthesis file. To observe lines in other bands, or other lines of the same band, give each line a run of its own. You can list these under `runs:` in one run file.
+
+The throughput comes from the sensitivity budget, RSC-2022035. Its tables stop at 845 Angstrom in LW1, at 1039 Angstrom in LW2, and at 520 and 609 Angstrom in second order. If your run needs a wavelength beyond them, as it does for Mg X 609.79, it stops with an error.
+
+Each band is recorded by an active pixel sensor (APS) behind an intensifier. In the intensifier, a microchannel plate (MCP) turns each detected photon into a burst of electrons, which gives about 13 electrons in the APS on average. The bursts vary in size, and this doubles the variance of the photon count. The chance of detecting a photon depends on the wavelength, and ECLIPSE takes it at the wavelength of each pixel. In LW3 it drops from 0.30 at 1208 Angstrom to 0.01 above 1212 Angstrom. The MCP has no photocathode there, so that it can observe Lyman-alpha.
+
+The LW slits are the same as the SW slits. The MCP does not see visible light, so LW has no filter, and the `filter:` section is ignored with a warning. You cannot use `vis_sl`, pinholes, `slit_mask` or `focal_plane_dispersion` with LW, and a run that does stops with an error. The LW PSF is a Gaussian with the worst resolution of the band in the optical design, RSC-2022021C.
 
 ### Hinode/EIS
 

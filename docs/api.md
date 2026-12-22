@@ -10,6 +10,10 @@ This page lists the functions and classes of the `eclipse` package. You can impo
 
 ::: eclipse.Detector_SWC
 
+::: eclipse.Telescope_EUVST_LW
+
+::: eclipse.Detector_LW
+
 ::: eclipse.Telescope_EIS
 
 ::: eclipse.Detector_EIS

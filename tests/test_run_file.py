@@ -425,6 +425,13 @@ def test_the_science_cases_as_one_run_file_are_the_separate_configurations(tmp_p
         check(run_config, run_name)
 
 
+def test_an_lw_run_is_checked_before_anything_runs():
+    config = {"instrument": "LW", "uniform_intensity": "50 erg / (s cm2 sr)",
+              "rest_wavelength": "499.406 AA", "simulation": {"slit_mask": True}}
+    with pytest.raises(ValueError, match="simulation.slit_mask describes the SW slit"):
+        check(config, "lw")
+
+
 def test_a_setting_changed_from_outside_wins_over_a_runs_own(tmp_path, monkeypatch, atmosphere,
                                                              fake_synthesis):
     monkeypatch.chdir(tmp_path)
@@ -657,3 +664,100 @@ def test_a_setting_that_needs_the_synthesis_is_checked_when_it_is_observed(atmos
     with pytest.raises(ValueError, match="wvl_res would be ignored"):
         check(_job(atmosphere, simulation={"expos": "5 s", "focal_plane_dispersion": True},
                    detector={"wvl_res": "16.8 mAngstrom/pix"}), "job")
+
+
+def test_an_lw_line_is_checked_before_its_synthesis(tmp_path, monkeypatch, atmosphere,
+                                                    fake_synthesis):
+    """A line on no LW detector, or not on the band given, is refused before it is synthesised."""
+    monkeypatch.chdir(tmp_path)
+    lw = {"instrument": "LW", "synthesis": {"lines": ["O6_1031.912"]}}
+    check(_job(atmosphere, **lw), "job")
+    # An empty reference_line takes the first line synthesised.
+    check(_job(atmosphere, reference_line=None, instrument="LW",
+               synthesis={"lines": ["O6_1031.912", LINE]}), "job")
+    with pytest.raises(ValueError, match="195.119 Angstrom, lands on no EUVST LW detector"):
+        eclipse.run(_job(atmosphere, reference_line=None, instrument="LW",
+                         synthesis={"lines": [LINE, "O6_1031.912"]}), name="job")
+    with pytest.raises(ValueError, match="not recorded by LW3 in order 1"):
+        eclipse.run(_job(atmosphere, detector={"band": "LW3"}, **lw), name="job")
+    with pytest.raises(ValueError, match="lands on no EUVST LW detector"):
+        eclipse.run(_job(atmosphere, instrument="LW"), name="job")
+    assert not fake_synthesis
+
+@pytest.fixture
+def chianti_lines(tmp_path, monkeypatch):
+    """Gives fiasco's ions the wavelengths asked for, in Angstrom, all of them observed."""
+    from types import SimpleNamespace
+
+    import fiasco
+
+    database = tmp_path / "chianti.h5"
+    database.touch()
+    monkeypatch.setitem(fiasco.defaults, "hdf5_dbase_root", database)
+
+    def give(*wavelengths):
+        seen = np.ones(len(wavelengths), dtype=bool)
+        transitions = SimpleNamespace(wavelength=np.array(wavelengths) * u.AA,
+                                      is_bound_bound=seen, is_observed=seen)
+        monkeypatch.setattr(fiasco, "Ion", lambda *args, **kwargs: SimpleNamespace(
+            transitions=transitions))
+
+    return give
+
+
+def _lw_job(atmosphere, slit_width="0.2 arcsec", **synthesis):
+    return _job(atmosphere, instrument="LW", synthesis=synthesis,
+                simulation={"expos": "5 s", "psf": False, "slit_width": slit_width})
+
+
+def test_an_lw_window_past_the_tables_is_refused_before_the_synthesis(
+        tmp_path, monkeypatch, atmosphere, fake_synthesis, chianti_lines):
+    """The budget's LW2 tables end at 1039 A."""
+    monkeypatch.chdir(tmp_path)
+    chianti_lines(1031.912, 1037.613)
+    lines = ["O6_1037.6"]
+    check(_lw_job(atmosphere, lines=lines), "job")
+    check(_lw_job(atmosphere, lines=lines, vel_lim="390 km/s"), "job")
+    with pytest.raises(ValueError, match="observed window.*only over 919-1039 A"):
+        eclipse.run(_lw_job(atmosphere, lines=lines, vel_lim="450 km/s"), name="job")
+    # A wider slit blurs the line over more pixels, so its window is wider.
+    with pytest.raises(ValueError, match="observed window"):
+        eclipse.run(_lw_job(atmosphere, ["0.2 arcsec", "1.6 arcsec"], lines=lines,
+                            vel_lim="390 km/s"), name="job")
+    assert not fake_synthesis
+
+
+def test_an_lw_window_that_may_be_observed_is_not_refused(tmp_path, monkeypatch, atmosphere,
+                                                          chianti_lines):
+    """Which of two matching lines is brighter is not known before the synthesis."""
+    monkeypatch.chdir(tmp_path)
+    chianti_lines(1037.613, 1038.4)
+    check(_lw_job(atmosphere, lines=["O6_1038"]), "job")
+    with pytest.raises(ValueError, match="observed window"):
+        check(_lw_job(atmosphere, lines=["O6_1038"], vel_lim="450 km/s"), "job")
+
+
+def test_an_lw_band_is_checked_before_its_synthesis(tmp_path, monkeypatch, atmosphere):
+    monkeypatch.chdir(tmp_path)
+    check(_lw_job(atmosphere, band=["1030 Angstrom", "1036 Angstrom"]), "job")
+    with pytest.raises(ValueError, match="observed window"):
+        check(_lw_job(atmosphere, band=["1030 Angstrom", "1040 Angstrom"]), "job")
+
+
+@pytest.mark.chianti
+def test_the_window_found_before_a_synthesis_is_the_one_it_uses():
+    from eclipse.raster import SynthesisSettings
+    from eclipse.synthesis import (_line_wavelengths, _windows_to_synthesise,
+                                   compute_goft_fiasco)
+
+    settings = SynthesisSettings(lines=("O6_1037.6", "O6_1038.7"), vel_lim=450 * u.km / u.s)
+    goft, _, _ = compute_goft_fiasco(settings.lines, logT_min=5.0, logT_max=6.0, nT=3,
+                                     logN_min=9.0, logN_max=9.3, nN=2, n_workers=1)
+    (rest, wavelengths), = _windows_to_synthesise("O6_1037.6", settings)
+    assert rest == goft["O6_1037.6"]["wl0"]
+    assert u.allclose(wavelengths, _line_wavelengths(settings.velocity_grid(), rest), rtol=0)
+    # Several lines match this name.
+    windows = _windows_to_synthesise("O6_1038.7", settings)
+    assert len(windows) > 1
+    assert goft["O6_1038.7"]["wl0"] in [rest for rest, _ in windows]
+
