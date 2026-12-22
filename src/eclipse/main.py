@@ -830,24 +830,26 @@ def run_config(config: dict, name: str, *, source: str | None = None,
     return _run_config(config, name, source=source, debug=debug)
 
 
-def _check_config(config: dict, source: str, *, synthesis_made: bool = True) -> None:
+def _check_config(config: dict, source: str, *, to_synthesise=None) -> None:
     """
     Check a configuration's settings as `run_config` does, without observing.
 
     The configuration objects of every combination are built, so a value
-    the observation would refuse is refused now. With `synthesis_made`
-    False, the `synthesis_file` is still to be made by ECLIPSE, and the
-    checks that read it wait until it is observed.
+    the observation would refuse is refused now. `to_synthesise` holds the
+    arguments of the synthesis, from `synthesis.parse_arguments`, if
+    ECLIPSE is still to make the `synthesis_file`. The checks that read the
+    file then wait until it is observed.
     """
     # The observation reports its settings and warnings when it runs.
     with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()):
         warnings.simplefilter("ignore")
-        _run_config(config, source, source=source, check=True, synthesis_made=synthesis_made)
+        _run_config(config, source, source=source, check=True, to_synthesise=to_synthesise)
 
 
 def _run_config(config: dict, name: str, *, source: str | None = None, debug: bool = False,
-                check: bool = False, synthesis_made: bool = True) -> Path | None:
+                check: bool = False, to_synthesise=None) -> Path | None:
     """`run_config`, or with `check` only its checks; see `_check_config`."""
+    synthesis_made = to_synthesise is None
     source = name if source is None else source
     results_path = Path(f"run/result/{name}.h5")
 
@@ -911,6 +913,10 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
         synthesis_file = config.get("synthesis_file", DEFAULT_SYNTHESIS_FILE)
         synthesis_is_hdf5 = True
         reference_line = config.get("reference_line")
+        if reference_line is None and to_synthesise.lines:
+            # An empty reference_line takes the file's first line, which is
+            # the first one synthesised.
+            reference_line = to_synthesise.lines[0]
     else:
         synthesis_file = config.get("synthesis_file", DEFAULT_SYNTHESIS_FILE)
         # Fall back to the pickle older versions wrote when the synthesis file
@@ -1032,7 +1038,7 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
             line_wavelength = read_synthesis_layout(path, reference_line)[
                 "lines"][reference_line]["rest_wavelength"]
         elif reference_line is None:
-            # The synthesis is not made yet, so its first line is not known.
+            # A band, which has no line name to take a wavelength from.
             line_wavelength = None
         else:
             # An atmosphere series, a synthesis pickle or a synthesis not made

@@ -672,8 +672,12 @@ def test_an_lw_line_is_checked_before_its_synthesis(tmp_path, monkeypatch, atmos
     monkeypatch.chdir(tmp_path)
     lw = {"instrument": "LW", "synthesis": {"lines": ["O6_1031.912"]}}
     check(_job(atmosphere, **lw), "job")
-    # No line is named, so the band is left until the synthesis is observed.
-    check(_job(atmosphere, reference_line=None, **lw), "job")
+    # An empty reference_line takes the first line synthesised.
+    check(_job(atmosphere, reference_line=None, instrument="LW",
+               synthesis={"lines": ["O6_1031.912", LINE]}), "job")
+    with pytest.raises(ValueError, match="195.119 Angstrom, lands on no EUVST LW detector"):
+        eclipse.run(_job(atmosphere, reference_line=None, instrument="LW",
+                         synthesis={"lines": [LINE, "O6_1031.912"]}), name="job")
     with pytest.raises(ValueError, match="not recorded by LW3 in order 1"):
         eclipse.run(_job(atmosphere, detector={"band": "LW3"}, **lw), name="job")
     with pytest.raises(ValueError, match="lands on no EUVST LW detector"):

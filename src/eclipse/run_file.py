@@ -268,11 +268,13 @@ def synthesis_arguments(config: dict, name: str, output: Optional[Path] = None) 
     return words
 
 
-def _check_synthesis(config: dict, name: str) -> None:
-    """Check a run's synthesis settings, before anything is synthesised."""
+def _check_synthesis(config: dict, name: str):
+    """Check a run's synthesis settings before anything is synthesised, and return them parsed."""
     from .synthesis import check_source_options, parse_arguments
 
-    check_source_options(parse_arguments(synthesis_arguments(config, name)))
+    arguments = parse_arguments(synthesis_arguments(config, name))
+    check_source_options(arguments)
+    return arguments
 
 
 # Synthesis settings that change how it is computed, not what it gives.
@@ -464,12 +466,12 @@ def _check(config: dict, name: str, steps: tuple) -> Optional[dict]:
     """`check`, returning the frame's settings if `steps` makes one, so they are read once."""
     from .main import _check_config, _validate_config_keys
 
-    frame = None
+    frame = to_synthesise = None
 
     if synthesises(config):
         # A frame synthesises its own band, so it needs no lines.
         if "synthesise" in steps or "observe" in steps:
-            _check_synthesis(config, name)
+            to_synthesise = _check_synthesis(config, name)
         key, source = synthesised_from(config)
         if ("synthesise" in steps and not Path(source).is_file()
                 and not _made_already(config, name, warn=False)):
@@ -486,7 +488,7 @@ def _check(config: dict, name: str, steps: tuple) -> Optional[dict]:
     observed = observation_config(config, name)
     if "observe" in steps:
         # The values too, as the observation comes after the synthesis.
-        _check_config(observed, name, synthesis_made=not synthesises(config))
+        _check_config(observed, name, to_synthesise=to_synthesise)
     elif frame is not None:
         # The frame reads the same sections.
         _validate_config_keys(observed, str(observed.get("instrument", "SWC")).upper())
