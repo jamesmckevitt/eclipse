@@ -116,6 +116,7 @@ jobs:
         run: |
           python - <<'PY'
           import fiasco
+          from astropy.utils.data import conf
           from fiasco.util import check_database
           from fiasco.util.setup_db import _get_chianti_dbase_url
 
@@ -124,6 +125,8 @@ jobs:
               url = "https://zenodo.org/records/25105774/files/CHIANTI_11.0.2_database.tar.gz"
           if not url.startswith("https://zenodo.org/"):
               raise SystemExit(f"Unexpected CHIANTI database URL: {url}")
+          # Zenodo can take most of a minute to start sending the file.
+          conf.remote_timeout = 300
           check_database(fiasco.defaults["hdf5_dbase_root"], ask_before=False,
                          ascii_dbase_url=url, check_hash=True)
           PY

@@ -20,8 +20,10 @@ CHIANTI has moved its database to [Zenodo](https://doi.org/10.5281/zenodo.251057
 
 ```python
 import fiasco
+from astropy.utils.data import conf
 from fiasco.util import check_database
 
+conf.remote_timeout = 300   # Zenodo can be slow to start sending the file
 check_database(
     fiasco.defaults["hdf5_dbase_root"],
     ask_before=False,
