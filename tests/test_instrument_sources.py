@@ -139,7 +139,8 @@ CHANGES = {
     # The new value appears elsewhere in the cell, for another setting or in a note.
     "prescan to the overscan": ("detector.serial_prescan",
                                 lambda v: _default("detector.serial_overscan")),
-    "qe_vis to qe_euv": ("detector.qe_vis", lambda v: _default("detector.qe_euv")),
+    "aluminium to the oxide": ("filter.al_thickness",
+                               lambda v: _default("filter.oxide_thickness")),
     "tilt measured": ("detector.slit_image_tilt",
                       lambda v: MEASURED_SLIT_IMAGE_TILT if not any(v) else (0.0, 0.0)),
     "blur across the slit": ("telescope.psf_across_slit",

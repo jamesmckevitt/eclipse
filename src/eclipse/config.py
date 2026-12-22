@@ -665,8 +665,9 @@ def _fractions(values: list, name: str) -> list:
 # default, and for a quantity the `unit` to show it in.
 # tools/update_instrument_sources.py writes them to docs/reference/instrument-sources.md.
 # These sources are shared.
-_FILTER_THICKNESS_SOURCE = ("Not recorded. SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-2, gives a "
-                            "1500 Angstrom aluminium foil")
+_FILTER_THICKNESS_SOURCE = ("SOLC-EUVST-MSSL-SP-0008 v1.0, a 1500 Angstrom film. McKevitt et al. "
+                            "(2026), PASJ, 78, 1524, Sec. 2.3.5.1, takes 1 per cent of it as "
+                            "oxide and adds 40 Angstrom of oxide on each side")
 _HENKE = "Henke filter transmission calculator (henke.lbl.gov)"
 _SENSITIVITY_BUDGET = "RSC-2022035A, Sensitivity Budget (13 Dec 2024)"
 _SLIT_REQUIREMENTS = ("EUVST-CNR-REQ-001 v4.72, R-SA-GEO-30, 3.80 mm; TASI-SCE-SSS-0001 issue 1, "
@@ -675,17 +676,17 @@ _FIDUCIALS = ("TASI-SCE-SSS-0001 issue 1, R-SA-SYS-REQ-1170; EUVST-CNR-REQ-001 v
               "R-SA-GEO-40; direction from RSC-2022020A, RSC-2022021C, RSC-2023006A and "
               "NAOJ-TI-21015d")
 _SW_CCD_SPEC = "SOLC-EUVST-MSSL-SP-0001 v1.4"
-_SW_QE_SOURCE = ("Not recorded. SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, expects an EUV QE of "
-                 "0.75; SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.3 requires more than 0.71")
 _SCAN_SOURCE = ("SOLC-EUVST-MSSL-RS-0002 v2.0 for the range. The read-out times of "
                 "SOLC-EUVST-MSSL-RP-0007 v1.2, Table 5-11, follow from 50 prescan and 16 "
                 "overscan")
-_CTE_SOURCE = ("Not recorded. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1 requires more than "
+_CTE_SOURCE = ("A modelling choice. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1 requires more than "
                "0.999993; SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, gives 0.99999 as typical")
 _PAIR_ENERGY_SOURCE = ("Scholze et al. (1998), J. Appl. Phys. 84, 2926, for photons of 50 to "
                        "1500 eV; slope of -0.0131 per cent per K from Lowe and Sareen (2007), "
                        "Nucl. Instrum. Methods A 576, 367")
-_NOT_RECORDED = "Not recorded"
+_ROUGHNESS_SOURCE = ("SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1, the specification. "
+                     "RSC-2022035C, Sec. 5.2.1, estimates 0.6 nm from a coated engineering model")
+_EIS_TEST_SHEETS = "Marconi CCD42-20 test sheets of the EIS flight CCDs (2002)"
 
 
 @dataclass
@@ -719,7 +720,9 @@ class AluminiumFilter:
         metadata={"source": _FILTER_THICKNESS_SOURCE, "unit": "Angstrom"})
     c_thickness: u.Quantity = field(
         default=0 * u.angstrom,
-        metadata={"source": _FILTER_THICKNESS_SOURCE, "unit": "Angstrom"})
+        metadata={"source": "A modelling choice, a clean filter. McKevitt et al. (2026), PASJ, "
+                            "78, 1524, Sec. 2.3.5.1, uses 20 Angstrom on each side",
+                  "unit": "Angstrom"})
     mesh_throughput: float = field(
         default=0.8,
         metadata={"source": "SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-2: 80% transmission, to be "
@@ -734,7 +737,9 @@ class AluminiumFilter:
                                         metadata={"source": _HENKE, "unit": "Angstrom"})
     visible_decade_thickness: u.Quantity = field(
         default=170.0 * u.angstrom, kw_only=True,
-        metadata={"source": _NOT_RECORDED, "unit": "Angstrom"})
+        metadata={"source": "The optical constants of McPeak et al. (2015), ACS Photonics, 2, "
+                            "326, give 172 to 174 Angstrom from 400 to 650 nm",
+                  "unit": "Angstrom"})
 
     def __post_init__(self):
         _check_settings(self, "filter", positive=("table_thickness", "visible_decade_thickness"),
@@ -896,15 +901,23 @@ class Detector_SWC:
 
     ccd_temperature: u.Quantity = field(
         default=-60 * u.deg_C,
-        metadata={"source": "Not recorded. SOLC-EUVST-MSSL-RP-0007 v1.2, Sec. 5.5.2.1, gives a "
-                            "goal of -50 to -60 Celsius", "unit": "Celsius"})
-    qe_vis: float = field(default=1.0, metadata={"source": _SW_QE_SOURCE})
-    qe_euv: float = field(default=0.76, metadata={"source": _SW_QE_SOURCE})
+        metadata={"source": "SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1. SOLC-EUVST-MSSL-RP-0007 "
+                            "v1.2, Sec. 5.5.2.1, gives a goal of -50 to -60 Celsius",
+                  "unit": "Celsius"})
+    qe_vis: float = field(
+        default=1.0,
+        metadata={"source": "SOLC-EUVST-MSSL-RP-0013 v1.1, Sec. 10.3.1, which assumes 1 and gives "
+                            "about 0.6 for an uncoated CCD"})
+    qe_euv: float = field(
+        default=0.76,
+        metadata={"source": "RSC-2022035C, Table 1, the current best estimate from 194 to 208 "
+                            "Angstrom. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.3 requires more "
+                            "than 0.71"})
     read_noise_rms: u.Quantity = field(
         default=10.0 * u.electron / u.pixel,
-        metadata={"source": "Not recorded. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.7.1 requires 6 "
-                            "electrons rms; SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, predicts "
-                            "11.0 electrons at most", "unit": "electrons"})
+        metadata={"source": "No document gives 10. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.7.1 "
+                            "requires 6 electrons rms; SOLC-EUVST-MSSL-RP-0005 v1.0, Table 9-1, "
+                            "gives 11 electrons as the worst case", "unit": "electrons"})
     dark_current: u.Quantity = field(init=False)
     dark_current_293k: u.Quantity = field(
         default=20000.0 * u.electron / (u.pixel * u.s),
@@ -943,7 +956,10 @@ class Detector_SWC:
         metadata={"source": "RSC-2022021C: 0.0118 arcsec per micron", "unit": "arcsec per pixel"})
     material: str = "silicon"
     filter_distance: u.Quantity = field(default=250 * u.mm,
-                                        metadata={"source": _NOT_RECORDED, "unit": "mm"})
+                                        metadata={"source": "SOLC-EUVST-MSSL-RP-0005 v1.0, "
+                                                            "Sec. 6.5. SOLC-EUVST-MSSL-RP-0007 "
+                                                            "v1.2, Sec. 7.4.1, gives 244.22 mm",
+                                                  "unit": "mm"})
     # CCD and read-out settings, modelled by eclipse.readout. An instrument
     # run uses only their timing, for the dark current during the clear and
     # read-out.
@@ -969,8 +985,11 @@ class Detector_SWC:
     serial_overscan: int = field(
         default=20, kw_only=True,
         metadata={"source": _SCAN_SOURCE})
-    parallel_overscan_rows: int = field(default=20, kw_only=True,
-                                        metadata={"source": _NOT_RECORDED})
+    parallel_overscan_rows: int = field(
+        default=20, kw_only=True,
+        metadata={"source": "A modelling choice, the same as the serial overscan. "
+                            "SOLC-EUVST-MSSL-RP-0003 v1.4, Sec. 5.4.1, gives 2064 rows, 16 more "
+                            "than the image"})
     cte_parallel: float = field(default=1.0, kw_only=True,
                                 metadata={"source": _CTE_SOURCE})
     cte_serial: float = field(default=1.0, kw_only=True,
@@ -978,7 +997,8 @@ class Detector_SWC:
     # Properties of the material, None for those in DETECTOR_MATERIALS.
     fano_factor: float | None = field(
         default=None, kw_only=True,
-        metadata={"source": _NOT_RECORDED})
+        metadata={"source": "Ramanathan and Kurinsky (2020), Phys. Rev. D, 102, 063026. Alig et "
+                            "al. (1980), Phys. Rev. B, 22, 5565, give 0.113 +/- 0.005"})
     pair_energy_300k: u.Quantity | None = field(
         default=None, kw_only=True,
         metadata={"source": _PAIR_ENERGY_SOURCE, "unit": "eV"})
@@ -1085,29 +1105,45 @@ class Detector_EIS:
     _OLD_NAMES = {"_dark_current_293k": "dark_current_293k"}
 
     ccd_temperature: u.Quantity = field(default=-60 * u.deg_C,
-                                        metadata={"source": _NOT_RECORDED, "unit": "Celsius"})
+                                        metadata={"source": _EIS_TEST_SHEETS + ", the "
+                                                            "temperature of the cold tests. In "
+                                                            "flight the CCDs are at -46 to -36 "
+                                                            "Celsius (MSSL, EIS dark current "
+                                                            "variations, July 2011)",
+                                                  "unit": "Celsius"})
     qe_euv: float = field(default=0.64, metadata={"source": "EIS Software Note 2"})
-    qe_vis: float = field(default=0.65, metadata={"source": "MSSL engineering test report"})
+    qe_vis: float = field(default=0.65, metadata={"source": _EIS_TEST_SHEETS + ", 0.61 to "
+                                                      "0.65 at 500 and 650 nm"})
     read_noise_rms: u.Quantity = field(default=5.0 * u.electron / u.pixel,
-                                       metadata={"source": _NOT_RECORDED, "unit": "electrons"})
+                                       metadata={"source": _EIS_TEST_SHEETS + ", the limit at "
+                                                           "500 kHz. They measured 6.3 to 8.2 "
+                                                           "electrons, and eis_prep in SolarSoft "
+                                                           "uses 2.24 to 2.37 DN, about 14 to 15 "
+                                                           "electrons", "unit": "electrons"})
     dark_current: u.Quantity = field(init=False)
     dark_current_293k: u.Quantity = field(
         default=250.0 * u.electron / (u.pixel * u.s),
-        metadata={"source": _NOT_RECORDED, "unit": "electrons per pixel per second"})
+        metadata={"source": _EIS_TEST_SHEETS + ", the limit at 20 Celsius. They measured 178 and "
+                            "179", "unit": "electrons per pixel per second"})
     gain_e_per_dn: u.Quantity = field(
         default=6.3 * u.electron / u.DN,
-        metadata={"source": _NOT_RECORDED, "unit": "electrons per DN"})
+        metadata={"source": "eis_cal in SolarSoft, since April 2007", "unit": "electrons per DN"})
     max_dn: u.Quantity = field(
         default=16383 * u.DN / u.pixel,
         metadata={"source": "eis_prep in SolarSoft, which marks 16383 DN, the top of EIS's "
                             "14-bit range, as saturated", "unit": "DN"})
     pix_size: u.Quantity = field(default=(13.5 * u.um).cgs / u.pixel,
-                                 metadata={"source": _NOT_RECORDED, "unit": "micron"})
+                                 metadata={"source": "MSSL/SLB-EIS/SP010.05, EIS Read-Out "
+                                                     "Electronics Analogue Design Specification",
+                                           "unit": "micron"})
     wvl_res: u.Quantity = field(default=(22.3 * u.mAA).cgs / u.pixel,
-                                metadata={"source": _NOT_RECORDED, "unit": "mA per pixel"})
+                                metadata={"source": "eis_cal in SolarSoft, 22.332 mA for the long "
+                                                    "wavelength CCD and 22.317 mA for the short",
+                                          "unit": "mA per pixel"})
     plate_scale_angle: u.Quantity = field(
         default=1 * u.arcsec / u.pixel,
-        metadata={"source": _NOT_RECORDED, "unit": "arcsec per pixel"})
+        metadata={"source": "MSSL, Solar-B EIS CCD camera requirements, where 13.5 micron is 1 "
+                            "arcsec", "unit": "arcsec per pixel"})
     material: str = "silicon"
     # Properties of the material, None for those in DETECTOR_MATERIALS.
     fano_factor: float | None = field(default=None, kw_only=True)
@@ -1218,7 +1254,7 @@ class Telescope_EUVST:
         metadata={"source": "RSC-2022021C, Optical Design Summary: entrance pupil 280 mm",
                   "unit": "m"})
     microroughness_sigma: u.Quantity = field(default=0.3 * u.nm,
-                                             metadata={"source": _NOT_RECORDED, "unit": "nm"})
+                                             metadata={"source": _ROUGHNESS_SOURCE, "unit": "nm"})
     filter: AluminiumFilter = field(default_factory=AluminiumFilter)
     psf_type: str = "gaussian"
     # [spatial_fwhm, spectral_fwhm] in pixels, or None to take them from
@@ -1240,7 +1276,7 @@ class Telescope_EUVST:
     # slit at the detector, which includes the spectrograph.
     psf_across_slit: u.Quantity | None = field(
         default=None, kw_only=True,
-        metadata={"source": _NOT_RECORDED, "unit": "arcsec"})
+        metadata={"source": "A modelling choice", "unit": "arcsec"})
     field_of_view: str | None = field(default=None, kw_only=True,
                                       metadata={"source": "RSC-2022021C"})
     resolution_budget: str = field(
@@ -1700,7 +1736,9 @@ class Simulation:
     # A fraction of the observed line's own window, so the same for every line.
     pinhole_positions_spectral: List[float] = field(default_factory=list)
     pinhole_visible_wavelength: u.Quantity = field(
-        default=600.0 * u.nm, kw_only=True, metadata={"source": _NOT_RECORDED, "unit": "nm"})
+        default=600.0 * u.nm, kw_only=True,
+        metadata={"source": "A modelling choice, a wavelength within the visible range",
+                  "unit": "nm"})
     pinhole_wavelengths: List[u.Quantity] = field(default_factory=list, kw_only=True)
 
     @property
