@@ -124,7 +124,7 @@ With `psf: True` the line is blurred in wavelength only, because it is the same 
 offchip_bin_slit: [1, 2, 4]
 ```
 
-With the 0.4 arcsec slit and 60 s exposures, binning two pixels takes the median precision from 4.0 to 2.8 km/s:
+With the 0.4 arcsec slit and 60 s exposures, binning two pixels takes the median precision from 4.4 to 3.1 km/s:
 
 ![The velocity precision over the active region without binning and with two pixels binned](../images/example-binning.png)
 

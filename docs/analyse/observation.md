@@ -63,7 +63,7 @@ print(f"{np.nanmedian(stats['v_std']):.2f}")
 ```
 
 ```text
-2.80 km / s
+3.08 km / s
 ```
 
 `analyse_fit_statistics` gives a value in each pixel of:
@@ -94,14 +94,14 @@ for settings in get_parameter_combinations(results):
 ```
 
 ```text
-0.2 arcsec 15.0 s 1 10.68 km / s
-0.2 arcsec 15.0 s 2 7.05 km / s
-0.2 arcsec 60.0 s 1 4.54 km / s
-0.2 arcsec 60.0 s 2 3.14 km / s
-0.4 arcsec 15.0 s 1 9.13 km / s
-0.4 arcsec 15.0 s 2 6.13 km / s
-0.4 arcsec 60.0 s 1 4.02 km / s
-0.4 arcsec 60.0 s 2 2.80 km / s
+0.2 arcsec 15.0 s 1 12.08 km / s
+0.2 arcsec 15.0 s 2 7.98 km / s
+0.2 arcsec 60.0 s 1 5.04 km / s
+0.2 arcsec 60.0 s 2 3.47 km / s
+0.4 arcsec 15.0 s 1 10.19 km / s
+0.4 arcsec 15.0 s 2 6.88 km / s
+0.4 arcsec 60.0 s 1 4.44 km / s
+0.4 arcsec 60.0 s 2 3.08 km / s
 ```
 
 ### Every component of a blend
@@ -117,8 +117,8 @@ for name in list_fit_components(combination):
 ```
 
 ```text
-Fe XII 195.119 2436 DN
-Fe XII 195.179 71 DN
+Fe XII 195.119 2087 DN
+Fe XII 195.179 64 DN
 ```
 
 ## The truth
