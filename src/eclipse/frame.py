@@ -574,7 +574,8 @@ def detect(photons: np.ndarray, wavelength: u.Quantity, dark_time: u.Quantity, d
     wavelength : u.Quantity
         Wavelength of the photons, one per row or one per pixel (same shape
         as `photons`). Per pixel, give that of their mean energy, as from
-        :func:`expose_with_wavelengths`.
+        :func:`expose_with_wavelengths`. The quantum efficiency is taken at
+        this wavelength for all of a pixel's photons.
     dark_time : u.Quantity
         Time collecting dark current: one for all, one per row as from
         :func:`eclipse.readout.dark_current_time`, or one per pixel.
@@ -606,7 +607,7 @@ def detect(photons: np.ndarray, wavelength: u.Quantity, dark_time: u.Quantity, d
     rms = wavelength if rms_wavelength is None else _per_pixel(rms_wavelength, photons.shape)
     if noise and not np.all(np.mod(photons, 1) == 0):
         raise ValueError("With noise on the photons must be whole numbers, as from a Poisson draw.")
-    detected = _detected_photons(photons, det, noise=noise,
+    detected = _detected_photons(photons, wavelength * u.Angstrom, det, noise=noise,
                                  inverse_transform=common_random_numbers)
     electrons = _vectorized_fano_noise(detected, wavelength * u.Angstrom, det, noise=noise,
                                        every_pixel=common_random_numbers,

@@ -257,6 +257,9 @@ def test_a_frame_takes_the_run_files_settings(tmp_path, monkeypatch):
     assert taken["kwargs"]["slit_width"] == 0.4 * u.arcsec
     assert taken["kwargs"]["slit_mask"] is True
     assert taken["kwargs"]["det"].qe_euv == 0.6
+    # The default's value too is used at every wavelength when it is given.
+    eclipse.make_frame(job, name="job", settings=["detector.qe_euv=0.76"])
+    assert taken["kwargs"]["det"].euv_quantum_efficiency(170 * u.AA) == 0.76
     with pytest.raises(ValueError, match="one value"):
         eclipse.make_frame(job, name="job", settings=["simulation.expos=[5 s, 20 s]"])
     with pytest.raises(ValueError, match="no 'frame:' section"):

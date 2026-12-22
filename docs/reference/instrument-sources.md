@@ -46,8 +46,9 @@ RSC numbers are SOLAR-C documents, and SOLC-EUVST-MSSL numbers are documents of 
 | `detector.wvl_res` | 16.9 mA per pixel | RSC-2022021C: 1.253 mA per micron at the chief ray |
 | `detector.ccd_gap` | 1 mm | SOLC-EUVST-MSSL-RP-0007 v1.2, Sec. 7.1; RSC-2022021C |
 | `detector.ccd_temperature` | -60 Celsius | SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1, which gives below -45 Celsius as the operating range. SOLC-EUVST-MSSL-RP-0007 v1.2, Sec. 5.5.2.1, gives a goal of -50 to -60 Celsius |
-| `detector.qe_euv` | 0.76 | RSC-2022035C, Table 1, the current best estimate from 194 to 208 Angstrom. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.3 requires more than 0.71 |
-| `detector.qe_vis` | 1 | SOLC-EUVST-MSSL-RP-0013 v1.1, Sec. 10.3.1, which assumes 1 and gives about 0.6 for an uncoated CCD |
+| `detector.qe_euv` | 0.76 | RSC-2022035C, Table 1, the current best estimate from 194 to 208 Angstrom. By default the value at each wavelength is taken from `detector.qe_euv_table`. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.3 requires more than 0.71 |
+| `detector.qe_euv_table` | packaged table | RSC-2022035C, Table 1, the current best estimate, 0.78 at 170 Angstrom to 0.75 at 216 Angstrom |
+| `detector.qe_vis` | 0.61 | Teledyne e2v CCD42-40 BSI datasheet, 1B300000-A1A version 1 (January 2024), page 3, the typical curve for an enhanced, uncoated CCD in non-inverted mode, read at 600 nm. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.1.1 and CCD-4.5.2 specify this type of CCD, and SOLC-EUVST-MSSL-RP-0013 v1.1, Sec. 10.3.1, gives about 0.6 |
 | `detector.read_noise_rms` | 11 electrons | SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, the CCD's maximum at 500 kHz, also used in SOLC-EUVST-MSSL-RP-0005 v1.0, Table 9-1. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.7.1 requires 6 electrons rms of the CCD, and SOLC-EUVST-MSSL-TR-0008 v1.0, Table 6-4, measured about 9 electrons from the engineering model electronics |
 | `detector.gain_e_per_dn` | 2.78 electrons per DN | SOLC-EUVST-MSSL-RP-0012 v2.0, Table 5-5, the design value |
 | `detector.dark_current_293k` | 20000 electrons per pixel per second | SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.7.3 (requirement). MSSL is testing the CCDs, and this will be updated when the test report is issued |

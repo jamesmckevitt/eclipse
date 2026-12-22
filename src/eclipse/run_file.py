@@ -554,7 +554,7 @@ def _frame_settings(config: dict, name: str) -> dict:
     frame; one with a `synthesis_file` makes its frame from that file.
     Settings not given take the defaults of the run's observation.
     """
-    from .config import Simulation
+    from .config import Simulation, _sw_detector_settings
     from .main import DEFAULT_SYNTHESIS_FILE
 
     frame = config.get("frame")
@@ -587,7 +587,8 @@ def _frame_settings(config: dict, name: str) -> dict:
         "exposure": exposure,
         "slit_width": slit_width,
         "options": used,
-        "detector": _one_value("detector", config.get("detector") or {}),
+        "detector": _sw_detector_settings(
+            _one_value("detector", config.get("detector") or {})),
         "telescope": _one_value("telescope", config.get("telescope") or {}),
         "filter": _one_value("filter", config.get("filter") or {}),
         "output": Path(frame.get("output", f"run/result/{name}_frame.h5")),

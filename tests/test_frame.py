@@ -407,15 +407,16 @@ def test_a_line_list_must_be_consistent():
 
 
 def test_each_row_converts_photons_at_its_own_energy():
-    # A 170 A photon frees 212 / 170 times as many electrons as a 212 A one.
+    # A detected 170 A photon frees 212 / 170 times as many electrons as a 212 A one.
     det = Detector_SWC(ccd_temperature=-60 * u.deg_C)
     det.dark_current = 0 * u.electron / (u.pixel * u.s)
     electrons = detect(np.full((2, 3), 100.0), [170.0, 212.0] * u.Angstrom, 1.0 * u.s,
                        det, noise=False)
-    for row, wavelength in enumerate([170.0, 212.0]):
-        expected = 100.0 * det.qe_euv * photon_energy_ev(wavelength) / W_EV_AT_MINUS_60
+    # The quantum efficiency is the sensitivity budget's at each wavelength.
+    for row, (wavelength, qe) in enumerate([(170.0, 0.78), (212.0, 0.75)]):
+        expected = 100.0 * qe * photon_energy_ev(wavelength) / W_EV_AT_MINUS_60
         assert electrons[row] == pytest.approx(expected, rel=1e-6)
-    assert electrons[0, 0] / electrons[1, 0] == pytest.approx(212.0 / 170.0, rel=1e-6)
+    assert electrons[0, 0] / electrons[1, 0] == pytest.approx(212.0 / 170.0 * 0.78 / 0.75, rel=1e-6)
 
 
 def test_a_pixel_can_carry_its_own_wavelength():
@@ -426,7 +427,8 @@ def test_a_pixel_can_carry_its_own_wavelength():
     wavelengths = np.array([[170.0, 212.0], [190.0, 200.0]])
     electrons = detect(np.full((2, 2), 50.0), wavelengths * u.Angstrom, 1.0 * u.s,
                        det, noise=False)
-    expected = 50.0 * det.qe_euv * photon_energy_ev(wavelengths) / W_EV_AT_MINUS_60
+    qe = np.array([[0.78, 0.75], [0.77, 0.76]])
+    expected = 50.0 * qe * photon_energy_ev(wavelengths) / W_EV_AT_MINUS_60
     assert electrons == pytest.approx(expected, rel=1e-6)
     with pytest.raises(ValueError, match="per row or per pixel"):
         detect(np.zeros((2, 2)), [190.0, 191.0, 192.0] * u.Angstrom, 1.0 * u.s, det)

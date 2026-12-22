@@ -101,6 +101,37 @@ def test_the_material_settings_replace_the_materials():
     assert Detector_EIS(fano_factor=0.2).si_fano == 0.2
 
 
+def test_the_sw_quantum_efficiency_follows_the_sensitivity_budgets_table():
+    det = Detector_SWC()
+    # RSC-2022035C, Table 1, the current best estimate; halfway between its
+    # wavelengths, and beyond them its end values.
+    wavelength = [170, 184, 193, 195.119, 212, 216, 150, 230] * u.AA
+    expected = [0.78, 0.77, 0.765, 0.76, 0.75, 0.75, 0.78, 0.75]
+    assert det.euv_quantum_efficiency(wavelength) == pytest.approx(expected, rel=1e-12)
+    assert det.euv_quantum_efficiency(17 * u.nm) == 0.78
+    # The default number is the table's at 195.119 Angstrom.
+    assert det.euv_quantum_efficiency(195.119 * u.AA) == det.qe_euv
+
+
+def test_a_quantum_efficiency_given_as_a_number_is_used_at_every_wavelength():
+    wavelength = [170, 212] * u.AA
+    assert Detector_SWC(qe_euv=0.5).euv_quantum_efficiency(wavelength) == 0.5
+    assert dataclasses.replace(Detector_SWC(), qe_euv=0.5).euv_quantum_efficiency(wavelength) == 0.5
+    assert Detector_SWC(qe_euv_table=None).euv_quantum_efficiency(wavelength) == 0.76
+    assert Detector_EIS().euv_quantum_efficiency(wavelength) == 0.64
+
+
+def test_a_quantum_efficiency_table_of_ones_own_replaces_the_packaged_one(tmp_path):
+    table = tmp_path / "qe.dat"
+    table.write_text("17.0 0.4\n21.0 0.6\n")
+    det = Detector_SWC(qe_euv_table=str(table))
+    assert det.euv_quantum_efficiency([170, 190, 210] * u.AA) == pytest.approx([0.4, 0.5, 0.6])
+    with pytest.raises(ValueError, match="qe_euv_table would be ignored"):
+        Detector_SWC(qe_euv=0.5, qe_euv_table=table)
+    with pytest.raises(ValueError, match="detector.qe_euv_table must be the path of a table"):
+        Detector_SWC(qe_euv_table=3)
+
+
 def test_the_visible_decade_thickness_sets_the_filters_visible_transmission():
     flt = AluminiumFilter(visible_decade_thickness=297 * u.AA)
     assert flt.visible_light_throughput() == pytest.approx(10 ** -5 * 0.8, rel=1e-12)
@@ -278,15 +309,34 @@ def test_a_results_file_without_the_other_new_settings_reads_back_without_a_warn
         assert repr(restored[key]) == repr(obj)
 
 
+@pytest.mark.parametrize("made, name, earlier", [
+    (AluminiumFilter(), "visible_decade_thickness", 170 * u.AA),
+    (Detector_SWC(), "qe_euv_table", None)])
+def test_a_results_file_without_a_setting_whose_default_changed_gets_the_earlier_value(
+        tmp_path, made, name, earlier):
+    encoded = results_file._jsonable(made)
+    del encoded["fields"][name]
+    path = save_results(tmp_path / "hand.h5", {"instrument": "SWC"})
+    with h5py.File(path, "r+") as f:
+        f.attrs["made"] = json.dumps(encoded)
+        f.attrs["eclipse_order"] = json.dumps(["instrument", "made"])
+    with pytest.warns(UserWarning, match=f"has no {name}, which ECLIPSE added after it was made"):
+        restored = load_results(path)["made"]
+    assert getattr(restored, name) == earlier
+    if name == "qe_euv_table":
+        assert restored.euv_quantum_efficiency(170 * u.AA) == 0.76
+
+
 def test_the_new_settings_round_trip_through_a_results_file(tmp_path):
     det = Detector_SWC(fano_factor=0.12, pair_energy_300k=3.65 * u.eV,
                        dispersion=(199.0, 1.25, -1e-4), wavelength_offset=0.2 * u.AA,
                        lit_band=(171 * u.AA, 211 * u.AA), slit_image_tilt=MEASURED_SLIT_IMAGE_TILT)
     payload = {"instrument": "SWC", "detector": det, "eis": Detector_EIS(fano_factor=0.2),
                "filter": AluminiumFilter(visible_decade_thickness=160 * u.AA),
-               "simulation": Simulation(pinhole_visible_wavelength=500 * u.nm)}
+               "simulation": Simulation(pinhole_visible_wavelength=500 * u.nm),
+               "no table": Detector_SWC(qe_euv_table=None)}
     restored = load_results(save_results(tmp_path / "out.h5", payload))
-    for name in ("detector", "eis", "filter", "simulation"):
+    for name in ("detector", "eis", "filter", "simulation", "no table"):
         assert repr(restored[name]) == repr(payload[name])
 
 
@@ -385,6 +435,36 @@ def test_a_sweep_of_the_visible_decade_thickness_lays_the_scene_once(tmp_path, m
         "filter": {"visible_decade_thickness": ["170 angstrom", "160 angstrom"]}})
     assert capsys.readouterr().out.count("Laying the scene onto the detector") == 1
     assert len(payload["results"]["all_combinations"]) == 2
+
+
+def test_a_run_uses_a_quantum_efficiency_it_is_given_at_every_wavelength(tmp_path, monkeypatch):
+    # At 171 Angstrom the packaged table gives 0.78, so 0.76, the default's
+    # value, must be used as a number when a run file gives it.
+    line = {**UNIFORM, "rest_wavelength": "171 AA", "simulation": {"noise": False}}
+    sweep = {**line, "detector": {"qe_euv": [0.38, 0.76]}}
+    results = _run(tmp_path, monkeypatch, sweep)["results"]["all_combinations"].values()
+    used = {result["parameters"]["detector.qe_euv"]:
+            result["config_objects"]["detector"].euv_quantum_efficiency(171 * u.AA)
+            for result in results}
+    assert used == {0.38: 0.38, 0.76: 0.76}
+    given = _run(tmp_path, monkeypatch, {**line, "detector": {"qe_euv": 0.76}})
+    detector = next(iter(given["results"]["all_combinations"].values()))["config_objects"]["detector"]
+    assert detector.euv_quantum_efficiency(171 * u.AA) == 0.76
+    alone = _run(tmp_path, monkeypatch, line)["results"]["all_combinations"].values()
+    detector = next(iter(alone))["config_objects"]["detector"]
+    assert detector.euv_quantum_efficiency(171 * u.AA) == pytest.approx(0.78)
+
+    sweep["detector"]["qe_euv_table"] = "mine.dat"
+    with pytest.raises(ValueError, match="qe_euv_table would be ignored"):
+        _run(tmp_path, monkeypatch, sweep)
+
+
+def test_an_eis_run_sweeps_the_quantum_efficiency_and_has_no_table(tmp_path, monkeypatch):
+    eis = {**UNIFORM, "instrument": "EIS", "simulation": {"slit_width": "1 arcsec", "noise": False}}
+    payload = _run(tmp_path, monkeypatch, {**eis, "detector": {"qe_euv": [0.5, 0.64]}})
+    assert len(payload["results"]["all_combinations"]) == 2
+    with pytest.raises(ValueError, match="qe_euv_table"):
+        _run(tmp_path, monkeypatch, {**eis, "detector": {"qe_euv_table": "mine.dat"}})
 
 
 def test_a_run_refuses_a_sweep_of_the_pinhole_wavelength_with_the_pinholes_off(tmp_path,

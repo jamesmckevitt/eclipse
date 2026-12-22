@@ -47,9 +47,10 @@ This page lists every setting of a run file, with its default. You give a value 
 | Key | What it sets | SWC | EIS |
 | --- | --- | --- | --- |
 | `ccd_temperature` | CCD temperature, for the dark current; from 198 K to 300 K | `-60 Celsius` | `-40 Celsius` |
-| `dark_current_293k` | Dark current at 293 K | `20000 electron / (pix s)` | `250 electron / (pix s)` |
-| `qe_euv` | Quantum efficiency for EUV | `0.76` | `0.64` |
-| `qe_vis` | Quantum efficiency for visible light | `1.0` | `0.65` |
+| `dark_current_293k` | Dark current at 293 K | `20000 electron / (pix s)` | `178.5 electron / (pix s)` |
+| `qe_euv` | Quantum efficiency for EUV, used at every wavelength | from `qe_euv_table` | `0.64` |
+| `qe_euv_table` | Table of quantum efficiency for EUV, as the wavelength in nm and the value from 0 to 1; give this or `qe_euv` | packaged | - |
+| `qe_vis` | Quantum efficiency for visible light | `0.61` | `0.65` |
 | `read_noise_rms` | Read noise | `11 electron / pix` | `14.427 electron / pix` |
 | `gain_e_per_dn` | Electrons per DN | `2.78 electron / DN` | `6.3 electron / DN` |
 | `max_dn` | Where DN are clipped | `65535 DN / pix` | `16383 DN / pix` |

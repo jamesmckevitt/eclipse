@@ -2,6 +2,9 @@ primary_mirror_coating_reflectance.dat and grating_reflection_efficiency.dat
 are from RSC-2022035A, EUVST Sensitivity Budget (13 Dec 2024). RSC-2022035C
 (1 June 2026) gives the same values.
 
+ccd_quantum_efficiency.dat is the detector efficiency of RSC-2022035C, EUVST
+Sensitivity Budget (1 June 2026), Table 1, the current best estimate.
+
 Aluminium, aluminium oxide, and carbon throughputs retrieved from:
 https://henke.lbl.gov/optical_constants/filter2.html
 11/08/2025

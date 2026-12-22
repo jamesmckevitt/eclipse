@@ -15,7 +15,8 @@ from pathlib import Path
 import astropy.units as u
 
 from .config import AluminiumFilter, Detector_SWC, Detector_EIS, Telescope_EUVST, Telescope_EIS, Simulation, check_pinhole_lists, _load_throughput_table
-from .config import _FOCAL_PLANE_SETTINGS, _old_names_used, _same_setting
+from .config import (_FOCAL_PLANE_SETTINGS, _old_names_used, _same_setting,
+                     _sw_detector_settings)
 from .data_processing import (_whole_pixels, crop_to_the_slit, load_atmosphere, rebin_atmosphere,
                               create_uniform_intensity_cube, pad_spectral_axis, rebin_spectra)
 from .raster import AtmosphereSeries, RasterSynthesiser, SynthesisRaster, SynthesisSeries
@@ -1171,6 +1172,8 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
             **{k[len("detector."):]: v for k, v in combo.items() if k.startswith("detector.")},
         }
         all_det = {det_renamed.get(k, k): v for k, v in all_det.items()}
+        if instrument == "SWC":
+            all_det = _sw_detector_settings(all_det)
         all_tel = {
             **tel_fixed,
             **{k[len("telescope."):]: v for k, v in combo.items() if k.startswith("telescope.")},
@@ -1273,13 +1276,14 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
     # Check every combination before running any, as results are saved only
     # at the end.
     for combo_values in _combinations():
-        _, _, _, _, tel, _, _ = _combination(combo_values)
+        _, _, _, _, tel, det, _ = _combination(combo_values)
     # Read the throughput tables now too. They cannot be swept, so the last
     # combination's are every combination's.
     if instrument == "SWC":
         for table in (tel.pm_table, tel.grating_table, tel.filter.al_table,
-                      tel.filter.oxide_table, tel.filter.c_table):
-            _load_throughput_table(table)
+                      tel.filter.oxide_table, tel.filter.c_table, det.qe_euv_table):
+            if table is not None:
+                _load_throughput_table(table)
 
     # A uniform intensity has no position along the slit for the fiducials
     # to block.

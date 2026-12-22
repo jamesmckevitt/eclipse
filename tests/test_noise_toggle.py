@@ -152,7 +152,7 @@ def test_a_window_beyond_the_band_is_refused_and_the_band_edge_is_inside_it():
 def test_stray_light_contributes_its_mean():
     """Flux times pixel area, exposure and QE, one electron per photon, with no filter."""
     det = Detector_SWC(ccd_temperature=-60 * u.deg_C)
-    det.qe_vis = 0.37  # the SWC default of 1 would hide a missing QE factor
+    det.qe_vis = 0.37  # not the default, so a hidden constant would show
     sim = Simulation(instrument="SWC",
                      vis_sl=1.0e6 * u.photon / (u.s * u.cm**2))
     t_exp = 10 * u.s

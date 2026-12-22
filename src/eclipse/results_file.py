@@ -346,8 +346,9 @@ def _jsonable(value):
 
 # Value each setting had in runs made before it existed, given to an object
 # or file that lacks it, with a warning where it differs from today's
-# default. Fits were unweighted before FitConfig.weighted, and None means
-# the detector material's value.
+# default. Fits were unweighted before FitConfig.weighted, the EUV quantum
+# efficiency was qe_euv at every wavelength before Detector_SWC.qe_euv_table,
+# and None in _MATERIAL means the detector material's value.
 _MATERIAL = {"fano_factor": None, "pair_energy_300k": None, "pair_energy_slope": None}
 _EARLIER_VALUES = {
     "FitConfig": {"weighted": False, "start": "search"},
@@ -357,7 +358,8 @@ _EARLIER_VALUES = {
                      "dispersion": (198.885944, 1.2516577, -1.361114e-4),
                      "wavelength_offset": 0.0 * u.Angstrom,
                      "lit_band": (170.0 * u.Angstrom, 212.3 * u.Angstrom),
-                     "slit_image_tilt": (0.0, 0.0)},
+                     "slit_image_tilt": (0.0, 0.0),
+                     "qe_euv_table": None},
     "Detector_EIS": dict(_MATERIAL),
     "AluminiumFilter": {"visible_decade_thickness": 170.0 * u.angstrom},
     "Simulation": {"pinhole_visible_wavelength": 600.0 * u.nm, "readout_dark_current": False,

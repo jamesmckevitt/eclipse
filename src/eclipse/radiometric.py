@@ -50,7 +50,7 @@ def _poisson_inverse_transform(mean_counts, size=None) -> np.ndarray:
     return poisson.ppf(u_draw, mean_counts).astype(np.int64)
 
 
-def _binomial_inverse_transform(trials, probability: float) -> np.ndarray:
+def _binomial_inverse_transform(trials, probability: float | np.ndarray) -> np.ndarray:
     """
     Binomial counts drawn by inverse-transform sampling.
 
@@ -246,23 +246,28 @@ def _vectorized_fano_noise(photon_counts: np.ndarray, rest_wavelength: u.Quantit
     return electron_counts
 
 
-def _detected_photons(photons: np.ndarray, det, *, noise: bool = True,
+def _detected_photons(photons: np.ndarray, wavelength: u.Quantity, det, *, noise: bool = True,
                       inverse_transform: bool = False) -> np.ndarray:
     """
-    Photons detected in each pixel, with quantum efficiency `det.qe_euv`.
+    Photons detected in each pixel, with the detector's EUV quantum efficiency.
 
-    With `noise` on, each pixel is a binomial draw over its whole photons,
-    dropping fractions of a photon. With `noise` off, it is the mean,
-    `qe_euv` times the photons. `inverse_transform` draws by
-    inverse-transform sampling, for common random numbers.
+    The efficiency is that at `wavelength`, one value or an array that
+    broadcasts against `photons`. With `noise` on, each pixel is a binomial
+    draw over its whole photons, dropping fractions of a photon. With
+    `noise` off, it is the mean, the efficiency times the photons.
+    `inverse_transform` draws by inverse-transform sampling, for common
+    random numbers.
     """
+    # A detector of the user's own may give only `qe_euv`.
+    at_wavelength = getattr(det, "euv_quantum_efficiency", None)
+    efficiency = det.qe_euv if at_wavelength is None else at_wavelength(wavelength)
     if not noise:
-        return (np.asarray(photons) * det.qe_euv).astype(float, copy=False)
+        return (np.asarray(photons) * efficiency).astype(float, copy=False)
     trials = np.asarray(photons).astype(np.int64)
     if inverse_transform:
-        detected = _binomial_inverse_transform(trials, det.qe_euv)
+        detected = _binomial_inverse_transform(trials, efficiency)
     else:
-        detected = np.random.binomial(trials, det.qe_euv)
+        detected = np.random.binomial(trials, efficiency)
     return detected.astype(float)
 
 
@@ -868,8 +873,9 @@ def to_electrons(
     """
     Convert the photons arriving in each pixel to the electrons read out.
 
-    Each photon is detected with probability `det.qe_euv` and frees a number
-    of electrons set by its wavelength, with a spread set by the Fano
+    Each photon is detected with the probability
+    `det.euv_quantum_efficiency` gives at its wavelength, and frees a number
+    of electrons also set by its wavelength, with a spread set by the Fano
     factor. Dark current and read noise are then added. Pixels can go below
     zero, as read noise takes a dark pixel below the bias level as often as
     above it.
@@ -880,9 +886,10 @@ def to_electrons(
         Photons in each pixel, from `sample_photon_arrivals`: whole numbers,
         or expected values with `noise=False`. `meta["photon_wavelength"]`,
         the wavelength of each pixel's mean photon energy, sets the
-        electrons per photon, and `meta["photon_rms_wavelength"]`, that of
-        the root mean square energy, their spread. Without them,
-        `meta["rest_wav"]` sets both.
+        quantum efficiency and the electrons per photon, and
+        `meta["photon_rms_wavelength"]`, that of the root mean square
+        energy, the electrons' spread. Without them, `meta["rest_wav"]` sets
+        all three.
     t_exp : u.Quantity
         Exposure time, for the dark current unless `dark_time` is given.
     det : Detector_SWC or Detector_EIS
@@ -917,7 +924,7 @@ def to_electrons(
         rest_wavelength = rms_wavelength = meta["rest_wav"]
 
     incident = photon_counts.to(u.photon / u.pix).data
-    photons_detected = _detected_photons(incident, det, noise=noise,
+    photons_detected = _detected_photons(incident, rest_wavelength, det, noise=noise,
                                          inverse_transform=photon_shot_inverse_transform)
 
     electron_counts = _vectorized_fano_noise(photons_detected,

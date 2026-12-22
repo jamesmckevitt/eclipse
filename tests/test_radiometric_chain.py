@@ -487,7 +487,7 @@ def test_digitise_without_rounding_keeps_fractional_dn():
 def test_detected_photons_without_noise_match_the_photons_times_the_qe():
     det = Detector_SWC()
     photons = np.array([[10.0, 20.5]], dtype=np.float32)
-    detected = _detected_photons(photons, det, noise=False)
+    detected = _detected_photons(photons, REST, det, noise=False)
     assert detected.dtype == np.float64
     np.testing.assert_array_equal(detected, (photons * det.qe_euv).astype(float))
 
@@ -495,9 +495,20 @@ def test_detected_photons_without_noise_match_the_photons_times_the_qe():
 def test_detected_photons_with_noise_drop_fractions_of_a_photon():
     det = Detector_SWC()
     np.random.seed(0)
-    detected = _detected_photons(np.full(20000, 3.9), det)
+    detected = _detected_photons(np.full(20000, 3.9), REST, det)
     # A binomial draw over 3 photons, not 3.9: a mean of 3 qe.
     assert detected.mean() == pytest.approx(3 * det.qe_euv, rel=0.02)
+
+
+@pytest.mark.parametrize("inverse_transform", [False, True])
+def test_each_pixel_detects_photons_with_the_efficiency_at_its_wavelength(inverse_transform):
+    # The sensitivity budget's 0.78 at 170 Angstrom and 0.75 at 212 Angstrom.
+    np.random.seed(0)
+    detected = _detected_photons(np.full((20000, 2), 1000.0), [170, 212] * u.Angstrom,
+                                 Detector_SWC(), inverse_transform=inverse_transform)
+    # The means are known to 0.1 photons, against 30 between the two.
+    assert detected.mean(axis=0) == pytest.approx([780, 750], abs=0.5)
+    assert detected.var(axis=0) == pytest.approx([1000 * 0.78 * 0.22, 1000 * 0.75 * 0.25], rel=0.05)
 
 
 def test_read_noise_has_the_detector_rms():

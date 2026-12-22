@@ -807,9 +807,12 @@ class Detector_SWC:
     ----------
     ccd_temperature : u.Quantity
         CCD temperature. Default -60 Celsius.
-    qe_vis, qe_euv : float
-        Quantum efficiency for visible stray light and for EUV. Default 1.0
-        and 0.76.
+    qe_vis : float
+        Quantum efficiency for visible stray light. Default 0.61.
+    qe_euv : float
+        Quantum efficiency for EUV. The default, 0.76, is the value from 194
+        to 208 Angstrom, and the value at each wavelength is then taken from
+        `qe_euv_table`. Any other number is used at every wavelength.
     read_noise_rms : u.Quantity
         Read noise. Default 11 electron per pixel.
     dark_current_293k : u.Quantity
@@ -891,6 +894,11 @@ class Detector_SWC:
         Default (0, 0), a line on one row along the whole slit.
         :data:`MEASURED_SLIT_IMAGE_TILT` is measured from the ray-traced
         spots in the SW footprint figure of RSC-2022021C.
+    qe_euv_table : path or None
+        Table of quantum efficiency for EUV, two columns: wavelength in nm
+        and value. Beyond its wavelengths its end values are used. Default
+        the packaged table. None uses `qe_euv` at every wavelength. Keyword
+        only.
 
     Notes
     -----
@@ -921,8 +929,9 @@ class Detector_SWC:
     qe_euv: float = field(
         default=0.76,
         metadata={"source": "RSC-2022035C, Table 1, the current best estimate from 194 to 208 "
-                            "Angstrom. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.3 requires more "
-                            "than 0.71"})
+                            "Angstrom. By default the value at each wavelength is taken from "
+                            "`detector.qe_euv_table`. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.3 "
+                            "requires more than 0.71"})
     read_noise_rms: u.Quantity = field(
         default=11.0 * u.electron / u.pixel,
         metadata={"source": "SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, the CCD's maximum at 500 "
@@ -1036,13 +1045,25 @@ class Detector_SWC:
                             "a modelling choice", "unit": "Angstrom"})
     slit_image_tilt: tuple = field(
         default=(0.0, 0.0), kw_only=True,
-        metadata={"source": "No document gives it. Measured from the ray-traced spots in the SW "
-                            "footprint figure of RSC-2022021C, where a row is about a quarter "
-                            "of a pixel of the figure"})
+        metadata={"source": "Off by default, as no document gives it. The measured tilt is from "
+                            "the ray-traced spots in the SW footprint figure of RSC-2022021C, "
+                            "where a row is about a quarter of a pixel of the figure"})
+    # Table of the EUV quantum efficiency, used while qe_euv is at its default.
+    qe_euv_table: Path | None = field(
+        default=files('eclipse') / 'data' / 'throughput' / 'ccd_quantum_efficiency.dat',
+        kw_only=True,
+        metadata={"source": "RSC-2022035C, Table 1, the current best estimate, 0.78 at 170 "
+                            "Angstrom to 0.75 at 216 Angstrom"})
 
     def __post_init__(self):
         _check_detector(self)
         _check_focal_plane(self)
+        if self.qe_euv_table is not None:
+            _check_tables(self, ("qe_euv_table",), "detector")
+            if (self.qe_euv != Detector_SWC.qe_euv
+                    and self.qe_euv_table != Detector_SWC.qe_euv_table):
+                raise ValueError("detector.qe_euv is used at every wavelength, so "
+                                 "detector.qe_euv_table would be ignored; give one or the other.")
         for name in ("cte_parallel", "cte_serial"):
             value = getattr(self, name)
             if (isinstance(value, bool) or not isinstance(value, (int, float, np.floating))
@@ -1073,6 +1094,28 @@ class Detector_SWC:
         """Energy to free one electron-hole pair at `ccd_temperature`."""
         return _pair_energy(self)
 
+    def euv_quantum_efficiency(self, wl0: u.Quantity) -> float | np.ndarray:
+        """
+        Quantum efficiency for EUV at a wavelength.
+
+        Parameters
+        ----------
+        wl0 : u.Quantity
+            Wavelength, or an array of them.
+
+        Returns
+        -------
+        float or np.ndarray
+            Quantum efficiency from `qe_euv_table`, one value or one per
+            wavelength. A single value, `qe_euv`, if that is not its default
+            or there is no table.
+        """
+        if self.qe_euv_table is None or self.qe_euv != Detector_SWC.qe_euv:
+            return self.qe_euv
+        wavelengths, _ = _load_throughput_table(self.qe_euv_table)
+        return _table_value(self.qe_euv_table,
+                            np.clip(wl0, wavelengths.min(), wavelengths.max()))
+
     @staticmethod
     def calculate_dark_current(temp: u.Quantity,
                                dark_current_293k: u.Quantity | None = None) -> u.Quantity:
@@ -1100,6 +1143,21 @@ class Detector_SWC:
     def plate_scale_length(self) -> u.Quantity:
         """Length on the Sun, seen from 1 AU, of one pixel along the slit."""
         return angle_to_distance(self.plate_scale_angle * 1*u.pix) / u.pixel
+
+
+def _sw_detector_settings(given: dict) -> dict:
+    """
+    Settings of `Detector_SWC` from those a run file gives.
+
+    A `qe_euv` in a run file is used at every wavelength, even at the
+    default's value, so it leaves out the table.
+    """
+    if "qe_euv" not in given:
+        return given
+    if "qe_euv_table" in given:
+        raise ValueError("detector.qe_euv is used at every wavelength, so "
+                         "detector.qe_euv_table would be ignored; give one or the other.")
+    return {**given, "qe_euv_table": None}
 
 
 @_keep_old_names
@@ -1199,6 +1257,10 @@ class Detector_EIS:
     def plate_scale_length(self) -> u.Quantity:
         """Length on the Sun, seen from 1 AU, of one pixel along the slit."""
         return angle_to_distance(self.plate_scale_angle * 1*u.pix) / u.pixel
+
+    def euv_quantum_efficiency(self, wl0: u.Quantity) -> float:
+        """Quantum efficiency for EUV, `qe_euv` at every wavelength `wl0`."""
+        return self.qe_euv
 
     @staticmethod
     def calculate_dark_current(temp: u.Quantity,
@@ -1503,8 +1565,9 @@ class Telescope_EUVST:
         """
         Collecting area times throughput: the effective area before the detector.
 
-        Multiplied by the detector's quantum efficiency, `qe_euv`, this gives
-        the instrument's effective area.
+        Multiplied by the detector's quantum efficiency,
+        `Detector_SWC.euv_quantum_efficiency`, this gives the instrument's
+        effective area.
 
         Parameters
         ----------

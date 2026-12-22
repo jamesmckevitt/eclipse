@@ -6,7 +6,8 @@ from eclipse import Detector_SWC, Telescope_EIS, Telescope_EUVST
 
 wavelength = np.linspace(170, 212, 421) * u.AA
 
-euvst = Telescope_EUVST().ea_and_throughput(wavelength) * Detector_SWC().qe_euv
+euvst = (Telescope_EUVST().ea_and_throughput(wavelength)
+         * Detector_SWC().euv_quantum_efficiency(wavelength))
 eis = {
     "EIS, pre-flight": Telescope_EIS(),
     "EIS, 2022": Telescope_EIS(calibration="dz2025", date="2022-01-01"),

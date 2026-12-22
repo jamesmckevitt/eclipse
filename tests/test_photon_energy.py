@@ -92,7 +92,8 @@ def test_a_blur_can_differ_from_cell_to_cell_and_be_none():
 
 
 def test_the_detector_frees_each_photons_own_electrons():
-    det = Detector_SWC()
+    # One quantum efficiency, as a pixel's is that at its photons' mean energy.
+    det = Detector_SWC(qe_euv=0.7)
     counts, wavelengths = np.array([200.0, 100.0]), np.array([190.0, 200.0])
     share = light_onto_pixels([1.0, 3.0], [1.5, 3.5], [0.0, 4.0])
     on, mean, _ = photons_onto_pixels(share, counts, wavelengths)
