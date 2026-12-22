@@ -453,3 +453,53 @@ def test_a_run_file_can_name_each_lw_table(tmp_path, section, table):
         _check_config({**config, section: {table: str(tmp_path / "missing.dat")}}, "lw")
     with pytest.raises(ValueError, match=f"{table}' names one table"):
         _check_config({**config, section: {table: [str(path), str(path)]}}, "lw")
+
+
+def _o6_synthesis(vel_lim):
+    """O VI 1037.613 A, on wavelengths out to `vel_lim` in km/s each way."""
+    from eclipse.synthesis_file import SpectralLine, Synthesis
+
+    rest = 1037.613 * u.AA
+    wavelength = rest * (1 + np.arange(-vel_lim, vel_lim + 1, 5) / 299792.458)
+    unit = u.erg / (u.s * u.cm ** 2 * u.sr * u.cm)
+    edges = np.array([0.0, 1.0, 2.0]) * u.Mm
+    return Synthesis(lines={"O6_1037.6": SpectralLine(
+        intensity=np.ones((2, 2, wavelength.size)) * unit, wavelength=wavelength,
+        rest_wavelength=rest, atom=8, ion=6)}, x_edges=edges, y_edges=edges)
+
+
+@pytest.mark.parametrize("slit_width", [0.2, 1.6])
+def test_a_window_is_refused_where_its_observation_would_be(slit_width):
+    from eclipse.data_processing import rebin_spectra
+    from eclipse.main import _check_lw_window
+
+    tel, det = Telescope_EUVST_LW(band="LW2"), Detector_LW(band="LW2")
+    sim = Simulation(instrument="LW", slit_width=slit_width * u.arcsec, ncpu=1)
+
+    def refuses(call, *args, **kwargs):
+        try:
+            call(*args, **kwargs)
+        except ValueError:
+            return True
+        return False
+
+    checked, observed = [], []
+    for vel_lim in range(260, 420, 5):
+        synthesis = _o6_synthesis(vel_lim)
+        wavelength = synthesis.lines["O6_1037.6"].wavelength
+        checked.append(refuses(_check_lw_window, wavelength, tel, det, sim.slit_width))
+        observed.append(refuses(rebin_spectra, synthesis, "O6_1037.6", det, sim, tel=tel))
+    assert checked == observed
+    assert set(observed) == {False, True}
+
+
+def test_a_synthesis_file_with_too_wide_a_window_is_refused(tmp_path):
+    from eclipse.main import _check_config
+    from eclipse.synthesis_file import write_synthesis
+
+    for vel_lim in (300, 450):
+        write_synthesis(_o6_synthesis(vel_lim), tmp_path / f"{vel_lim}.h5")
+    config = {"instrument": "LW", "synthesis_file": str(tmp_path / "300.h5")}
+    _check_config(config, "lw")
+    with pytest.raises(ValueError, match="observed window.*smaller vel_lim"):
+        _check_config({**config, "synthesis_file": str(tmp_path / "450.h5")}, "lw")

@@ -91,6 +91,19 @@ def create_atmosphere_ndcube(
                   unit=getattr(data, "unit", None))
 
 
+def _line_wavelengths(vel_grid: u.Quantity, wl0: u.Quantity) -> u.Quantity:
+    """Wavelengths in cm of a line at `wl0`, one for each velocity of `vel_grid`."""
+    return (vel_grid * wl0 / const.c + wl0).cgs
+
+
+def _bound_bound(ion) -> tuple:
+    """Wavelengths of an ion's bound-bound transitions, and whether CHIANTI has observed each."""
+    # CHIANTI stores theoretical wavelengths as negative numbers; fiasco
+    # gives them positive and marks observed ones with this flag.
+    bound = ion.transitions.is_bound_bound
+    return ion.transitions.wavelength[bound], np.asarray(ion.transitions.is_observed[bound])
+
+
 def _match_candidates(line_name: str, wavelengths_aa: np.ndarray, observed: np.ndarray) -> tuple:
     """
     Indices of the transitions matching `line_name`, and how they were matched.
@@ -186,11 +199,7 @@ def _compute_single_ion(args):
             # The transitions and the ionisation fractions are read once, on
             # the whole grid; no level populations are worked out for this.
             ion = fiasco.Ion(ion_name, temperature_K * u.K, abundance=abundance, **ion_kwargs)
-            bound = ion.transitions.is_bound_bound
-            bb_wl = ion.transitions.wavelength[bound]
-            # CHIANTI stores theoretical wavelengths as negative numbers; fiasco
-            # gives them positive and marks observed ones with this flag.
-            observed = np.asarray(ion.transitions.is_observed[bound])
+            bb_wl, observed = _bound_bound(ion)
             matches = {line_name: _match_candidates(line_name, bb_wl.to_value(u.AA), observed)
                        for line_name, _ in lines}
             g_tables = {(line_name, int(idx)): np.zeros((n_temperatures, densities_cm3.size))
@@ -523,6 +532,62 @@ def compute_goft_fiasco(
                 }
 
     return goft_dict, logT_grid.astype(precision), logN_grid.astype(precision)
+
+
+def _band_grid(args) -> tuple:
+    """The band to synthesise, its step and its wavelengths, in Angstrom, from `--band`."""
+    try:
+        band = tuple(u.Quantity(edge).to_value(u.Angstrom) for edge in args.band)
+        band_step = u.Quantity(args.band_step).to_value(u.Angstrom)
+    except (TypeError, ValueError, u.UnitConversionError):
+        raise ValueError(
+            f"--band takes two wavelengths, such as '169 Angstrom' '213.5 Angstrom', "
+            f"and --band-step one, such as '0.002 Angstrom'; got {args.band} and "
+            f"{args.band_step!r}.") from None
+    return band, band_step, band_wavelengths(band, band_step)
+
+
+def _windows_to_synthesise(line_name: Optional[str], settings) -> list:
+    """
+    Where a synthesis would put a line, worked out before the synthesis.
+
+    A line is placed at the brightest of CHIANTI's transitions matching its
+    name, which is known only once the contribution functions are. So there
+    is one window for each wavelength those transitions have, and the
+    synthesis uses one of them.
+
+    Parameters
+    ----------
+    line_name : str or None
+        Line name, such as `"O6_1031.912"`. Not used for a band, whose
+        spectrum is one window.
+    settings : argparse.Namespace or eclipse.raster.SynthesisSettings
+        Synthesis settings, such as those from `parse_arguments`.
+
+    Returns
+    -------
+    list of tuple
+        `(rest_wavelength, wavelengths)` of each window. Empty if fiasco's
+        CHIANTI database is not built yet.
+    """
+    if getattr(settings, "band", None):
+        grid = (_band_grid(settings)[2] * u.Angstrom).to(u.cm)
+        return [(grid[grid.size // 2], grid)]
+
+    import fiasco
+
+    root = settings.hdf5_dbase_root or fiasco.defaults["hdf5_dbase_root"]
+    if not Path(root).is_file():
+        return []
+    elem, stage, _ = _parse_line_name(line_name)
+    # The wavelengths do not depend on the temperature.
+    ion = fiasco.Ion(f"{elem} {stage}", [1e6] * u.K, hdf5_dbase_root=root)
+    wavelengths, observed = _bound_bound(ion)
+    wavelengths = wavelengths.to_value(u.AA)
+    matching, _ = _match_candidates(line_name, wavelengths, observed)
+    vel_grid = velocity_grid(u.Quantity(settings.vel_res), u.Quantity(settings.vel_lim))
+    rest = np.unique(wavelengths[matching]) * u.AA.to(u.cm) * u.cm
+    return [(wl0, _line_wavelengths(vel_grid, wl0)) for wl0 in rest]
 
 
 ##############################################################################
@@ -1130,7 +1195,7 @@ def synthesise_spectra(
     """
     vel_grid = _spectral_velocity_grid(vel_grid)
     for line, data in tqdm(goft.items(), desc="spectra", unit="line", leave=False):
-        data["wl_grid"] = (vel_grid * data["wl0"] / const.c + data["wl0"]).cgs
+        data["wl_grid"] = _line_wavelengths(vel_grid, data["wl0"])
         _warn_of_transitions_beyond(line, data, data["wl_grid"])
         if "blend" in data and "blend_g" not in data:
             raise ValueError(f"{line} is made of several transitions, so it needs the G of "
@@ -1280,7 +1345,7 @@ def _synthesise_by_rows(lines: Dict[str, dict], logT_cube: np.ndarray, logN_cube
     avg_ne = np.empty((n_rows, n_cols, nT))
     profiles = {}
     for name, data in lines.items():
-        data["wl_grid"] = (vel_grid * data["wl0"] / const.c + data["wl0"]).cgs
+        data["wl_grid"] = _line_wavelengths(vel_grid, data["wl0"])
         data["g"] = np.empty((n_rows, n_cols, nT), dtype=precision)
         data["si"] = np.zeros((n_rows, n_cols, vel_grid.size), dtype=precision)
         _warn_of_transitions_beyond(name, data, data["wl_grid"])
@@ -1835,7 +1900,7 @@ def _synthesise_emission_measure(args, precision: type, band, band_grid, band_st
                 f"part of its light is left out. Set --vel-lim wide enough for it.",
                 UserWarning, stacklevel=2)
         for name, info in goft.items():
-            grid = (window * info["wl0"] / const.c + info["wl0"]).cgs
+            grid = _line_wavelengths(window, info["wl0"])
             _warn_of_transitions_beyond(name, info, grid)
             # One line needs no workers.
             spectra = band_spectra(_line_as_band(info, logT_grid, logN_grid, args.abundance),
@@ -2508,15 +2573,7 @@ def main(args=None) -> None:
             raise ValueError(
                 "Give --lines or --band, not both: a run or a frame adds up everything a "
                 "synthesis file holds, so a line in both would be counted twice.")
-        try:
-            band = tuple(u.Quantity(edge).to_value(u.Angstrom) for edge in args.band)
-            band_step = u.Quantity(args.band_step).to_value(u.Angstrom)
-        except (TypeError, ValueError, u.UnitConversionError):
-            raise ValueError(
-                f"--band takes two wavelengths, such as '169 Angstrom' '213.5 Angstrom', "
-                f"and --band-step one, such as '0.002 Angstrom'; got {args.band} and "
-                f"{args.band_step!r}.") from None
-        band_grid = band_wavelengths(band, band_step)
+        band, band_step, band_grid = _band_grid(args)
     elif not args.lines:
         raise ValueError("Name the --lines to synthesise, or a --band.")
     for name in args.lines or []:
@@ -2782,7 +2839,7 @@ def main(args=None) -> None:
             windows = {f"{CONTINUUM_PREFIX}_{band_grid[0]:.4f}-{band_grid[-1]:.4f}":
                        (band_grid * u.Angstrom).to(u.cm)}
         else:
-            windows = continuum_windows([(vel_grid * info["wl0"] / const.c + info["wl0"]).cgs
+            windows = continuum_windows([_line_wavelengths(vel_grid, info["wl0"])
                                          for info in goft.values()])
         print(f"Computing the continuum over {len(windows)} window"
               f"{'' if len(windows) == 1 else 's'} via fiasco ({print_mem()})")

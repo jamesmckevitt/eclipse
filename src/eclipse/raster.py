@@ -34,6 +34,7 @@ from .synthesis import (
     _N_T,
     _density_point,
     _density_points,
+    _line_wavelengths,
     compute_goft_fiasco,
     line_of_sight_velocity,
     synthesise_cubes,
@@ -858,7 +859,7 @@ class RasterSynthesiser(_SlitRaster):
             return goft
 
         def wavelengths(info):
-            return (self.vel_grid * info["wl0"] / const.c + info["wl0"]).cgs
+            return _line_wavelengths(self.vel_grid, info["wl0"])
 
         window = wavelengths(goft[self.reference_line])
         return {name: info for name, info in goft.items() if _reaches(wavelengths(info), window)}

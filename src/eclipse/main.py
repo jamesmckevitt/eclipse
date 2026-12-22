@@ -19,8 +19,9 @@ from .config import (AluminiumFilter, Detector_SWC, Detector_EIS, Detector_LW,
                      check_pinhole_lists, _load_throughput_table)
 from .config import _FOCAL_PLANE_SETTINGS, _old_names_used, _refuse_sw_settings, _same_setting
 from .config import LW_BAND_COVERAGE, check_lw_wavelength, lw_band_of
-from .data_processing import (_whole_pixels, crop_to_the_slit, load_atmosphere, rebin_atmosphere,
-                              create_uniform_intensity_cube, pad_spectral_axis, rebin_spectra)
+from .data_processing import (_whole_pixels, _window_pixels, crop_to_the_slit, load_atmosphere,
+                              rebin_atmosphere, create_uniform_intensity_cube,
+                              pad_spectral_axis, rebin_spectra)
 from .raster import AtmosphereSeries, RasterSynthesiser, SynthesisRaster, SynthesisSeries
 from .atmosphere import _is_pickle
 from .deprecated import _check_dynamic_mode_synthesis
@@ -225,6 +226,35 @@ def _lw_band_and_order(wavelength: u.Quantity, given: dict, hint: str = "") -> d
     band = {"band": given.get("band", found[0]), "order": given.get("order", found[1])}
     check_lw_wavelength(wavelength, band["band"], band["order"])
     return band
+
+
+def _check_lw_window(wavelengths: u.Quantity, tel, det, slit_width: u.Quantity) -> None:
+    """Refuse spectra at `wavelengths` that the LW observation would refuse, as it lays them out."""
+    pixels = _window_pixels(wavelengths, tel, det, slit_width)
+    try:
+        check_lw_wavelength(pixels, tel.band, tel.order)
+    except ValueError as error:
+        raise ValueError(
+            f"The observed window, {pixels[0].to_value(u.AA):.3f} to "
+            f"{pixels[-1].to(u.AA):.3f}, reaches past where ECLIPSE can observe. {error} "
+            f"Synthesise a narrower window, such as with a smaller vel_lim.") from None
+
+
+def _accepted(check, values: list) -> list:
+    """
+    What `check` returns for each of `values` it accepts.
+
+    If it refuses them all, the first ValueError is raised.
+    """
+    accepted, refusals = [], []
+    for value in values:
+        try:
+            accepted.append(check(value))
+        except ValueError as error:
+            refusals.append(error)
+    if not accepted:
+        raise refusals[0]
+    return accepted
 
 
 def _dataclass_keys(cls) -> set:
@@ -1024,37 +1054,42 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
             UserWarning,
         )
         fil_fixed, fil_sweep = {}, {}
+    lw_windows = []
     if instrument == "LW":
         _check_lw_config(det_fixed, det_sweep, tel_fixed, tel_sweep, sim_fixed, sim_sweep,
                          pinhole_sizes or pinhole_positions or pinhole_positions_spectral
                          or pinhole_wavelengths)
-        # The band and order the observed line lands on, unless given; a
-        # given one is checked against the line.
+        # Where the observed line can be: its rest wavelength, and the
+        # wavelengths of its spectra where they are known.
         if uniform_intensity_mode:
-            line_wavelength = uniform_rest_wavelength
+            places = [(uniform_rest_wavelength, None)]
         elif synthesis_series_mode or (not raster_mode and synthesis_made
                                        and synthesis_is_hdf5):
             path = series_paths[0] if synthesis_series_mode else synthesis_file
-            line_wavelength = read_synthesis_layout(path, reference_line)[
-                "lines"][reference_line]["rest_wavelength"]
-        elif reference_line is None:
-            # A band, which has no line name to take a wavelength from.
-            line_wavelength = None
+            line = read_synthesis_layout(path, reference_line)["lines"][reference_line]
+            places = [(line["rest_wavelength"], line["wavelength"])]
         else:
-            # An atmosphere series, a synthesis pickle or a synthesis not made
-            # yet. The line's name gives its wavelength.
-            from .synthesis import _parse_line_name
-            line_wavelength = _parse_line_name(reference_line)[2] * u.AA
+            from .synthesis import _parse_line_name, _windows_to_synthesise
+            settings = synthesis_settings if atmosphere_series_mode else to_synthesise
+            places = [] if settings is None else _windows_to_synthesise(reference_line, settings)
+            if not places:
+                # In a synthesis pickle, or without the CHIANTI database, only
+                # the line's name says where it is.
+                places = [(_parse_line_name(reference_line)[2] * u.AA, None)]
         hint = ("" if not uniform_intensity_mode or "rest_wavelength" in config else
                 f" rest_wavelength was left at its default, {uniform_rest_wavelength}, an SW "
                 f"line; give the LW line's.")
-        if line_wavelength is not None:
-            band = _lw_band_and_order(line_wavelength, det_fixed, hint)
-            det_fixed.update(band)
-            tel_fixed.update(band)
-            observed = "" if uniform_intensity_mode else f"{reference_line}, "
-            print(f"  Observing {observed}at {u.Quantity(line_wavelength).to(u.AA):.3f}, in "
-                  f"{band['band']}, order {band['order']}")
+        # The band and order the line lands on, unless given; a given one is
+        # checked against the line.
+        found = _accepted(
+            lambda place: (_lw_band_and_order(place[0], det_fixed, hint), place[1]), places)
+        band = found[0][0]
+        lw_windows = [wavelengths for _, wavelengths in found if wavelengths is not None]
+        det_fixed.update(band)
+        tel_fixed.update(band)
+        observed = "" if uniform_intensity_mode else f"{reference_line}, "
+        at = f"at {u.Quantity(places[0][0]).to(u.AA):.3f}, " if len(places) == 1 else ""
+        print(f"  Observing {observed}{at}in {band['band']}, order {band['order']}")
     if instrument == "EIS":
         if config.get("filter"):
             warnings.warn(
@@ -1409,7 +1444,10 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
     # Check every combination before running any, as results are saved only
     # at the end.
     for combo_values in _combinations():
-        _, _, _, _, tel, det, _ = _combination(combo_values)
+        _, _, _, _, tel, det, sim = _combination(combo_values)
+        if lw_windows:
+            _accepted(lambda wavelengths: _check_lw_window(wavelengths, tel, det, sim.slit_width),
+                      lw_windows)
     # Read the throughput tables now too. They cannot be swept, so the last
     # combination's are every combination's.
     if instrument == "SWC":
