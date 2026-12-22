@@ -55,8 +55,8 @@ This page lists every setting of a run file, with its default. You give a value 
 | `max_dn` | Where DN are clipped | `65535 DN / pix` | `16383 DN / pix` |
 | `full_well` | Full well, for comparison only; nothing is clipped at it | `150000 electron / pix` | - |
 | `pix_size` | Pixel size | `13.5 um / pix` | `13.5 um / pix` |
-| `wvl_res` | Wavelength step per pixel | `16.9 mAA / pix` | `22.3 mAA / pix` |
-| `plate_scale_angle` | Angle per pixel along the slit | `0.159 arcsec / pix` | `1 arcsec / pix` |
+| `wvl_res` | Wavelength step per pixel | `16.9 mAA / pix` | `22.317 mAA / pix` |
+| `plate_scale_angle` | Angle per pixel along the slit | `0.159 arcsec / pix` | `0.9978 arcsec / pix` |
 | `material` | Only `silicon` | `silicon` | `silicon` |
 | `fano_factor` | Fano factor | `0.115` | `0.115` |
 | `pair_energy_300k` | Energy per electron-hole pair at 300 K | `3.66 eV` | `3.66 eV` |
@@ -111,7 +111,7 @@ These settings describe the SWC filter. For EIS they are ignored, with a warning
 | `mesh_throughput` | Fraction the mesh lets through | `0.8` |
 | `al_table`, `oxide_table`, `c_table` | Transmission tables of a layer `table_thickness` thick | packaged |
 | `table_thickness` | Thickness the tables are for | `1000 angstrom` |
-| `visible_decade_thickness` | Aluminium that cuts visible light tenfold | `170 angstrom` |
+| `visible_decade_thickness` | Aluminium that cuts visible light tenfold | `172.6 angstrom` |
 
 ## fitting
 

@@ -144,7 +144,7 @@ def test_the_effective_area_is_the_product_of_its_parts():
                     * filter_throughput)
         assert tel.ea_and_throughput(wavelength).to_value(u.cm**2) == pytest.approx(
             expected.to_value(u.cm**2), rel=1e-9)
-    assert flt.visible_light_throughput() == pytest.approx(10 ** (-1485 / 170) * 0.8, rel=1e-12)
+    assert flt.visible_light_throughput() == pytest.approx(10 ** (-1485 / 172.6) * 0.8, rel=1e-12)
 
 
 def test_the_dark_current_at_the_operating_temperature():

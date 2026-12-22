@@ -73,8 +73,9 @@ def test_electrons_per_photon_takes_any_object_with_a_ccd_temperature():
         electrons_per_photon(195 * u.AA, SimpleNamespace())
 
 
-def test_the_default_filter_and_pinhole_light_are_unchanged():
-    assert AluminiumFilter().visible_light_throughput() == 10.0 ** (-1485 / 170.0) * 0.8
+def test_the_default_filter_and_pinhole_light():
+    # From the optical constants of McPeak et al. (2015) at 600 nm.
+    assert AluminiumFilter().visible_light_throughput() == 10.0 ** (-1485 / 172.6) * 0.8
     assert Simulation().pinhole_visible_wavelength == 600 * u.nm
 
 
@@ -187,7 +188,7 @@ def test_the_old_dark_current_name_still_works_with_a_warning():
         det._dark_current_293k = 50 * DARK
     assert det.dark_current_293k == 50 * DARK
     with pytest.warns(FutureWarning):
-        assert Detector_EIS._dark_current_293k == 250 * DARK
+        assert Detector_EIS._dark_current_293k == 178.5 * DARK
     with pytest.raises(TypeError, match="Give dark_current_293k only"):
         Detector_EIS(_dark_current_293k=1 * DARK, dark_current_293k=2 * DARK)
 
@@ -260,7 +261,6 @@ def test_every_earlier_value_is_a_setting_of_its_class():
 
 def test_a_results_file_without_the_other_new_settings_reads_back_without_a_warning(tmp_path):
     objects = {"eis": (Detector_EIS(), ("fano_factor", "pair_energy_300k", "pair_energy_slope")),
-               "filter": (AluminiumFilter(), ("visible_decade_thickness",)),
                "simulation": (Simulation(), ("pinhole_visible_wavelength", "pinhole_wavelengths"))}
     path = save_results(tmp_path / "hand.h5", {"instrument": "SWC"})
     with h5py.File(path, "r+") as f:

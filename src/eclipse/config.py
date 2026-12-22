@@ -668,12 +668,14 @@ def _fractions(values: list, name: str) -> list:
 # These sources are shared.
 _FILTER_THICKNESS_SOURCE = ("SOLC-EUVST-MSSL-SP-0008 v1.0, a 1500 Angstrom film. McKevitt et al. "
                             "(2026), PASJ, 78, 1524, Sec. 2.3.5.1, takes 1 per cent of it as "
-                            "oxide and adds 40 Angstrom of oxide on each side")
+                            "oxide and adds 40 Angstrom of oxide on each side. Powell (1993), "
+                            "Proc. SPIE, 1848, 503, gives a few tens of Angstrom to about 150 "
+                            "Angstrom of oxide in total on aluminium filters")
 _HENKE = "Henke filter transmission calculator (henke.lbl.gov)"
 _SENSITIVITY_BUDGET = ("RSC-2022035C, Table 1, the current best estimate, unchanged from "
                        "RSC-2022035A")
 _SLIT_REQUIREMENTS = ("EUVST-CNR-REQ-001 v4.72, R-SA-GEO-30, 3.80 mm; TASI-SCE-SSS-0001 issue 1, "
-                      "R-SA-SYS-REQ-1160, gives 4.07 mm")
+                      "R-SA-SYS-REQ-1160, gives an earlier 4.07 mm")
 _FIDUCIALS = ("TASI-SCE-SSS-0001 issue 1, R-SA-SYS-REQ-1170; EUVST-CNR-REQ-001 v4.72, "
               "R-SA-GEO-40; direction from RSC-2022020A, RSC-2022021C, RSC-2023006A and "
               "NAOJ-TI-21015d")
@@ -713,7 +715,7 @@ class AluminiumFilter:
         Thickness the tables are for. Default 1000 angstrom.
     visible_decade_thickness : u.Quantity
         Thickness of aluminium that cuts visible light by a factor of 10.
-        Default 170 angstrom. Keyword only.
+        Default 172.6 angstrom. Keyword only.
     """
     al_thickness: u.Quantity = field(
         default=1485 * u.angstrom,
@@ -741,9 +743,10 @@ class AluminiumFilter:
     table_thickness: u.Quantity = field(default=1000 * u.angstrom,
                                         metadata={"source": _HENKE, "unit": "Angstrom"})
     visible_decade_thickness: u.Quantity = field(
-        default=170.0 * u.angstrom, kw_only=True,
-        metadata={"source": "The optical constants of McPeak et al. (2015), ACS Photonics, 2, "
-                            "326, give 172 to 174 Angstrom from 400 to 650 nm",
+        default=172.6 * u.angstrom, kw_only=True,
+        metadata={"source": "From the optical constants of McPeak et al. (2015), ACS Photonics, "
+                            "2, 326, at 600 nm. They give 172 to 174 Angstrom from 400 to 650 "
+                            "nm",
                   "unit": "Angstrom"})
 
     def __post_init__(self):
@@ -909,9 +912,12 @@ class Detector_SWC:
                             "Sec. 5.5.2.1, gives a goal of -50 to -60 Celsius",
                   "unit": "Celsius"})
     qe_vis: float = field(
-        default=1.0,
-        metadata={"source": "SOLC-EUVST-MSSL-RP-0013 v1.1, Sec. 10.3.1, which assumes 1 and gives "
-                            "about 0.6 for an uncoated CCD"})
+        default=0.61,
+        metadata={"source": "Teledyne e2v CCD42-40 BSI datasheet, 1B300000-A1A version 1 (January "
+                            "2024), page 3, the typical curve for an enhanced, uncoated CCD in "
+                            "non-inverted mode, read at 600 nm. SOLC-EUVST-MSSL-SP-0001 v1.4 "
+                            "CCD-4.1.1 and CCD-4.5.2 specify this type of CCD, and "
+                            "SOLC-EUVST-MSSL-RP-0013 v1.1, Sec. 10.3.1, gives about 0.6"})
     qe_euv: float = field(
         default=0.76,
         metadata={"source": "RSC-2022035C, Table 1, the current best estimate from 194 to 208 "
@@ -928,7 +934,9 @@ class Detector_SWC:
     dark_current: u.Quantity = field(init=False)
     dark_current_293k: u.Quantity = field(
         default=20000.0 * u.electron / (u.pixel * u.s),
-        metadata={"source": "SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.7.3 (requirement)",
+        metadata={"source": "SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.7.3 (requirement). MSSL is "
+                            "testing the CCDs, and this will be updated when the test report is "
+                            "issued",
                   "unit": "electrons per pixel per second"})
     gain_e_per_dn: u.Quantity = field(
         default=2.78 * u.electron / u.DN,
@@ -963,8 +971,10 @@ class Detector_SWC:
     material: str = "silicon"
     filter_distance: u.Quantity = field(default=250 * u.mm,
                                         metadata={"source": "SOLC-EUVST-MSSL-RP-0005 v1.0, "
-                                                            "Sec. 6.5. SOLC-EUVST-MSSL-RP-0007 "
-                                                            "v1.2, Sec. 7.4.1, gives 244.22 mm",
+                                                            "Sec. 6.5, about 250 mm. The two "
+                                                            "documents differ, as "
+                                                            "SOLC-EUVST-MSSL-RP-0007 v1.2, Sec. "
+                                                            "7.4.1, gives 244.22 mm nominal",
                                                   "unit": "mm"})
     # CCD and read-out settings, modelled by eclipse.readout. An instrument
     # run uses only their timing, for the dark current during the clear and
@@ -1100,10 +1110,12 @@ class Detector_EIS:
 
     The pixel, noise and gain settings of `Detector_SWC`, with EIS values:
     quantum efficiency 0.64 for EUV and 0.65 for visible light, read noise
-    14.427 electron per pixel, 6.3 electron per DN, 22.3 mA per pixel and 1
-    arcsec per pixel along the slit. `dark_current_293k` is 250 electron per
-    pixel per second, scaled to `ccd_temperature` (-40 Celsius) by the
-    advanced inverted mode law of :func:`calculate_dark_current`.
+    14.427 electron per pixel, 6.3 electron per DN, 22.317 mA per pixel and
+    0.9978 arcsec per pixel along the slit. `wvl_res` is that of the short
+    wavelength CCD. For a line on the long wavelength CCD, set it to 22.332
+    mA per pixel. `dark_current_293k` is 178.5 electron per pixel per
+    second, scaled to `ccd_temperature` (-40 Celsius) by the advanced
+    inverted mode law of :func:`calculate_dark_current`.
     `fano_factor`, `pair_energy_300k` and `pair_energy_slope` are as for
     `Detector_SWC`. There are no full-well, filter, shutter, focal plane or
     CCD read-out settings.
@@ -1133,9 +1145,11 @@ class Detector_EIS:
                   "unit": "electrons"})
     dark_current: u.Quantity = field(init=False)
     dark_current_293k: u.Quantity = field(
-        default=250.0 * u.electron / (u.pixel * u.s),
-        metadata={"source": _EIS_TEST_SHEETS + ", the limit at 20 Celsius. They measured 178 and "
-                            "179", "unit": "electrons per pixel per second"})
+        default=178.5 * u.electron / (u.pixel * u.s),
+        metadata={"source": _EIS_TEST_SHEETS + ", the mean of the 178 and 179 measured on the two "
+                            "CCDs at 20 Celsius. The Teledyne e2v CCD42-40 BSI datasheet, "
+                            "1B300000-A1A version 1 (January 2024), gives 250 as typical of the "
+                            "type", "unit": "electrons per pixel per second"})
     gain_e_per_dn: u.Quantity = field(
         default=6.3 * u.electron / u.DN,
         metadata={"source": "eis_cal in SolarSoft, since April 2007, and eispac (Weberg et al. "
@@ -1149,14 +1163,16 @@ class Detector_EIS:
                                  metadata={"source": "MSSL/SLB-EIS/SP010.05, EIS Read-Out "
                                                      "Electronics Analogue Design Specification",
                                            "unit": "micron"})
-    wvl_res: u.Quantity = field(default=(22.3 * u.mAA).cgs / u.pixel,
-                                metadata={"source": "eis_cal in SolarSoft, 22.332 mA for the long "
-                                                    "wavelength CCD and 22.317 mA for the short",
+    wvl_res: u.Quantity = field(default=(22.317 * u.mAA).cgs / u.pixel,
+                                metadata={"source": "eis_cal in SolarSoft, for the short "
+                                                    "wavelength CCD. It gives 22.332 mA for the "
+                                                    "long",
                                           "unit": "mA per pixel"})
     plate_scale_angle: u.Quantity = field(
-        default=1 * u.arcsec / u.pixel,
+        default=0.9978 * u.arcsec / u.pixel,
         metadata={"source": "Watanabe and the EIS Team (2007), Plasma Fusion Res., 2, S1011, "
-                            "Table 1, 13.53 micron per arcsec at the CCD",
+                            "Table 1, 13.53 micron per arcsec at the CCD, for pixels of 13.5 "
+                            "micron",
                   "unit": "arcsec per pixel"})
     material: str = "silicon"
     # Properties of the material, None for those in DETECTOR_MATERIALS.
@@ -1196,7 +1212,8 @@ class Detector_EIS:
             CCD temperature. Below 198 K the dark current at 198 K is used;
             above 300 K the temperature is refused.
         dark_current_293k : u.Quantity, optional
-            Dark current at 293 K. Default 250 electron per pixel per second.
+            Dark current at 293 K. Default 178.5 electron per pixel per
+            second.
 
         Returns
         -------
@@ -1290,7 +1307,12 @@ class Telescope_EUVST:
     # slit at the detector, which includes the spectrograph.
     psf_across_slit: u.Quantity | None = field(
         default=None, kw_only=True,
-        metadata={"source": "A modelling choice", "unit": "arcsec"})
+        metadata={"source": "The expected blur in the scan direction is 0.278 arcsec, from the "
+                            "terms before the slit in RSC-2022033B rev. B, Table 3-1, rows 2 to "
+                            "6 and 20. `telescope.resolution_budget` applies them. No document "
+                            "gives what the optical design adds in this direction, so by default "
+                            "nothing is added for it",
+                  "unit": "arcsec"})
     field_of_view: str | None = field(default=None, kw_only=True,
                                       metadata={"source": "RSC-2022021C"})
     resolution_budget: str = field(

@@ -8,13 +8,15 @@ You choose the instrument with `instrument:`. `SWC` is the short wavelength chan
 
 ### EUVST-SW
 
-The default settings describe EUVST-SW, as in [McKevitt et al. (2026), PASJ 78, 1524](https://academic.oup.com/pasj/article/78/4/1524/8731000). Its slits are 0.2, 0.4, 0.8 and 1.6 arcsec wide. A wider slit gives coarser pixels across the slit:
+The default settings describe EUVST-SW, using the model of [McKevitt et al. (2026), PASJ 78, 1524](https://academic.oup.com/pasj/article/78/4/1524/8731000). Some values have been updated since the paper. Its slits are 0.2, 0.4, 0.8 and 1.6 arcsec wide. A wider slit gives coarser pixels across the slit:
 
 ![The core of the active region, 30 arcsec across, through the 0.2, 0.4, 0.8 and 1.6 arcsec slits](images/example-slits.png)
 
 ### Hinode/EIS
 
 The EIS slits are 1 and 2 arcsec wide. Its slots are not modelled. For EIS, the `filter:` section and `telescope.microroughness_sigma` are ignored with a warning, and pinholes are refused. Its PSF is a Gaussian 3 pixels wide (Ugarte-Urra 2016, EIS Software Note 8).
+
+By default a pixel is 22.317 mA wide, which is right for the short wavelength CCD. For a line on the long wavelength CCD, set `detector.wvl_res: 22.332 mAA / pix`.
 
 #### EIS effective area
 
