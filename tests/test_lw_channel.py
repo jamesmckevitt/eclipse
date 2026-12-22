@@ -503,3 +503,17 @@ def test_a_synthesis_file_with_too_wide_a_window_is_refused(tmp_path):
     _check_config(config, "lw")
     with pytest.raises(ValueError, match="observed window.*smaller vel_lim"):
         _check_config({**config, "synthesis_file": str(tmp_path / "450.h5")}, "lw")
+
+
+def test_a_pickle_with_an_empty_reference_line_keeps_the_band_given(tmp_path):
+    """The pickle's first line is not known until the pickle is read."""
+    import pickle
+
+    from eclipse.main import _check_config
+
+    (tmp_path / "old.pkl").write_bytes(pickle.dumps({"not": "read"}))
+    config = {"instrument": "LW", "synthesis_file": str(tmp_path / "old.pkl"),
+              "detector": {"band": "LW2"}}
+    _check_config({**config, "reference_line": None}, "lw")
+    with pytest.raises(ValueError, match="195.119 Angstrom, lands on no EUVST LW detector"):
+        _check_config({**config, "reference_line": "Fe12_195.1190"}, "lw")

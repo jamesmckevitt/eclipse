@@ -238,7 +238,7 @@ def _check_lw_window(wavelengths: u.Quantity, tel, det, slit_width: u.Quantity) 
         raise ValueError(
             f"The observed window, {pixels[0].to_value(u.AA):.3f} to "
             f"{pixels[-1].to(u.AA):.3f}, reaches past where ECLIPSE can observe. {error} "
-            f"Synthesise a narrower window, such as with a smaller vel_lim.") from None
+            f"Synthesise a narrower window, with a smaller vel_lim or a narrower band.") from None
 
 
 def _accepted(check, values: list) -> list:
@@ -1073,7 +1073,7 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
             from .synthesis import _parse_line_name, _windows_to_synthesise
             settings = synthesis_settings if atmosphere_series_mode else to_synthesise
             places = [] if settings is None else _windows_to_synthesise(reference_line, settings)
-            if not places:
+            if not places and reference_line is not None:
                 # In a synthesis pickle, or without the CHIANTI database, only
                 # the line's name says where it is.
                 places = [(_parse_line_name(reference_line)[2] * u.AA, None)]
@@ -1081,16 +1081,18 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
                 f" rest_wavelength was left at its default, {uniform_rest_wavelength}, an SW "
                 f"line; give the LW line's.")
         # The band and order the line lands on, unless given; a given one is
-        # checked against the line.
-        found = _accepted(
-            lambda place: (_lw_band_and_order(place[0], det_fixed, hint), place[1]), places)
-        band = found[0][0]
-        lw_windows = [wavelengths for _, wavelengths in found if wavelengths is not None]
-        det_fixed.update(band)
-        tel_fixed.update(band)
-        observed = "" if uniform_intensity_mode else f"{reference_line}, "
-        at = f"at {u.Quantity(places[0][0]).to(u.AA):.3f}, " if len(places) == 1 else ""
-        print(f"  Observing {observed}{at}in {band['band']}, order {band['order']}")
+        # checked against the line. The first line of a pickle, which an empty
+        # reference_line takes, is not known until the pickle is read.
+        if places:
+            found = _accepted(
+                lambda place: (_lw_band_and_order(place[0], det_fixed, hint), place[1]), places)
+            band = found[0][0]
+            lw_windows = [wavelengths for _, wavelengths in found if wavelengths is not None]
+            det_fixed.update(band)
+            tel_fixed.update(band)
+            observed = "" if uniform_intensity_mode else f"{reference_line}, "
+            at = f"at {u.Quantity(places[0][0]).to(u.AA):.3f}, " if len(places) == 1 else ""
+            print(f"  Observing {observed}{at}in {band['band']}, order {band['order']}")
     if instrument == "EIS":
         if config.get("filter"):
             warnings.warn(
