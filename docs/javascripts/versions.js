@@ -5,8 +5,12 @@
 // setting, which points at the copy in the latest build, so the pages of
 // older releases get them too. Built locally, the site has neither.
 (function () {
-  if (window.eclipseVersions) return;
-  window.eclipseVersions = true;
+  // A release's pages load the copy they were built with as well as the latest
+  // one. The copy with the higher number draws the menu and banner, so raise it
+  // when this script changes. The copy in v0.16.3 counts as 1.
+  const edition = 2;
+  if (window.eclipseVersions >= edition) return;
+  window.eclipseVersions = edition;
 
   // Read the Docs only hands its list to pages that ask for this form of it.
   if (!document.querySelector('meta[name="readthedocs-addons-api-version"]')) {
