@@ -422,3 +422,21 @@ def test_each_line_gets_the_band_it_lands_on():
     assert _lw_band_and_order(1215.67 * u.AA, {"band": "LW3"}) == {"band": "LW3", "order": 1}
     with pytest.raises(ValueError, match="lands on no EUVST LW detector.*rest_wavelength"):
         _lw_band_and_order(195.119 * u.AA, {}, hint=" rest_wavelength was left at its default")
+
+
+@pytest.mark.parametrize("section, table", [
+    ("detector", "qe_table"), ("telescope", "pm_table"), ("telescope", "grating_table_1st"),
+    ("telescope", "grating_table_2nd"), ("telescope", "contamination_table")])
+def test_a_run_file_can_name_each_lw_table(tmp_path, section, table):
+    from eclipse.main import _check_config
+
+    source = getattr(Detector_LW() if section == "detector" else Telescope_EUVST_LW(), table)
+    path = tmp_path / "table.dat"
+    path.write_text(source.read_text())
+    config = {"instrument": "LW", "uniform_intensity": "300 erg / (s cm2 sr)",
+              "rest_wavelength": "1031.912 AA", section: {table: str(path)}}
+    _check_config(config, "lw")
+    with pytest.raises(FileNotFoundError):
+        _check_config({**config, section: {table: str(tmp_path / "missing.dat")}}, "lw")
+    with pytest.raises(ValueError, match=f"{table}' names one table"):
+        _check_config({**config, section: {table: [str(path), str(path)]}}, "lw")

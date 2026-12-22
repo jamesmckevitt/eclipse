@@ -812,9 +812,10 @@ _SECTION_STRING_FIELDS = {
     # 'instrument' is left out: the top-level key sets it, and main()
     # rejects it here rather than silently discard it.
     "simulation": ["psf_boundary", "spectral_psf"],
-    "detector": ["material", "band"],
+    "detector": ["material", "band", "qe_table"],
     "telescope": ["psf_type", "calibration", "date", "pm_table", "grating_table",
-                  "field_of_view", "resolution_budget", "band"],
+                  "field_of_view", "resolution_budget", "band", "grating_table_1st",
+                  "grating_table_2nd", "contamination_table"],
     "filter": ["al_table", "oxide_table", "c_table"],
 }
 
@@ -886,7 +887,7 @@ def _parse_section(section_dict: dict, class_name: str) -> tuple:
         if key in list_fields:
             parsed = parse_yaml_input(val)
             fixed[key] = parsed if isinstance(parsed, list) else [parsed]
-        elif key.endswith("_table") and isinstance(val, (list, tuple)):
+        elif "_table" in key and isinstance(val, (list, tuple)):
             # Result keys leave out the tables, which are files, so a sweep
             # over tables would give every table's results the same key.
             raise ValueError(f"'{class_name}.{key}' names one table; to compare tables, "
