@@ -154,7 +154,7 @@ An instrument run does not model charge transfer and takes both efficiencies as 
 
 ## What is not modelled
 
-- **Blooming.** A saturated pixel's charge spills along the column, the same direction as the smear. The CCDs have no anti-blooming. Their full well, `Detector_SWC.full_well`, is 150 ke- (typical in non-inverted mode; 80 ke- at the least). This is below the 182 ke- the FEE accepts, so in a flare a pixel fills before the digitiser does. ECLIPSE does not clip or spill charge at the full well. You can use the full well to find which pixels a frame would saturate.
+- **Blooming.** A saturated pixel's charge spills along the column, the same direction as the smear. The CCDs have no anti-blooming. Their full well, `Detector_SWC.full_well`, is typically 150 ke-. This is below the 182 ke- the FEE accepts, so in a flare a pixel fills before the digitiser does. ECLIPSE does not clip or spill charge at the full well. You can use the full well to find which pixels a frame would saturate.
 - **The shutter in motion.** The shutter takes about 30 ms to open and the same to close, and light falls during both.
 - **Vignetting shape.** The edge of the illuminated area is treated as a step.
 - **Dark current in the serial register.** A packet collects dark current while it is in the image area, not while it is read.

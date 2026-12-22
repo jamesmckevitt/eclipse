@@ -955,18 +955,14 @@ class Detector_SWC:
         default=65535 * u.DN / u.pixel,
         metadata={"source": "SOLC-EUVST-MSSL-RP-0012 v2.0, Table 5-5: a 16-bit converter",
                   "unit": "DN"})
-    # Peak charge storage of the CCD42-40 in non-inverted mode, where
-    # resolution begins to degrade: 150 ke- typical, 80 ke- minimum (Teledyne
-    # e2v CCD42-40 BSI datasheet, 1B300000-A1A version 1, January 2024). It is
-    # below the 182 ke- the FEE accepts, so a pixel fills before the digitiser
+    # Below the 182 ke- the FEE accepts, so a pixel fills before the digitiser
     # does. Nothing is clipped at it. Keyword only, so later fields keep their
     # places in the constructor.
     full_well: u.Quantity = field(
         default=150000 * u.electron / u.pixel, kw_only=True,
-        metadata={"source": "Teledyne e2v CCD42-40 BSI datasheet, 1B300000-A1A version 1 "
-                            "(January 2024); SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.6.1 requires "
-                            "more than 100000, typically 150000. SOLC-EUVST-MSSL-RP-0007 v1.2, "
-                            "Table 6-1, gives 75000 typical for the image area",
+        metadata={"source": "SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.6.1, the typical value, with more "
+                            "than 100000 required, and SOLC-EUVST-MSSL-RP-0005 v1.0, Table 9-1, "
+                            "the expected value",
                   "unit": "electrons"})
     pix_size: u.Quantity = field(default=(13.5 * u.um).cgs / u.pixel,
                                  metadata={"source": _SW_CCD_SPEC, "unit": "micron"})
@@ -1326,7 +1322,8 @@ class Telescope_EUVST:
     psf_across_slit : u.Quantity or None
         FWHM of the telescope optics' blur across the slit, which brings in
         light from either side of it. The budget's blur before the slit is
-        added to it in quadrature. Default None, for none. Keyword only.
+        added to it in quadrature. Default None, which leaves the budget's
+        blur alone, 0.278 arcsec for the current estimate. Keyword only.
     slit_length : u.Quantity
         Length of the slits. Default 280 arcsec. Keyword only.
     fiducial_centres : list of u.Quantity
@@ -1369,11 +1366,11 @@ class Telescope_EUVST:
     # slit at the detector, which includes the spectrograph.
     psf_across_slit: u.Quantity | None = field(
         default=None, kw_only=True,
-        metadata={"source": "The expected blur in the scan direction is 0.278 arcsec, from the "
-                            "terms before the slit in RSC-2022033B rev. B, Table 3-1, rows 2 to "
-                            "6 and 20. `telescope.resolution_budget` applies them. No document "
-                            "gives what the optical design adds in this direction, so by default "
-                            "nothing is added for it",
+        metadata={"source": "RSC-2022033B rev. B, Table 3-1, whose current estimates for the "
+                            "terms before the slit, rows 2 to 6 and 20, add up to 0.278 arcsec in "
+                            "quadrature. `telescope.resolution_budget` applies them. No document "
+                            "gives what the optical design adds in the scan direction, so nothing "
+                            "is added for it",
                   "unit": "arcsec"})
     field_of_view: str | None = field(default=None, kw_only=True,
                                       metadata={"source": "RSC-2022021C"})

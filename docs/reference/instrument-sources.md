@@ -17,7 +17,7 @@ RSC numbers are SOLAR-C documents, and SOLC-EUVST-MSSL numbers are documents of 
 | `telescope.grating_table` | packaged table | RSC-2022035C, Table 1, the current best estimate, unchanged from RSC-2022035A |
 | `telescope.psf_params`, through `telescope.field_of_view` | 0.423 arcsec along the slit for the default 280 x 280 arcsec field (0.195 and 0.161 for the smaller fields); 43.00 mA in wavelength with the 0.2 arcsec slit | RSC-2022021C |
 | `telescope.psf_slit_width` | 0.2 arcsec, the slit the spectral PSF above is given for | RSC-2022021C, Appendix A.2 |
-| `telescope.psf_across_slit` | none, so only the budget terms below across the slit | The expected blur in the scan direction is 0.278 arcsec, from the terms before the slit in RSC-2022033B rev. B, Table 3-1, rows 2 to 6 and 20. `telescope.resolution_budget` applies them. No document gives what the optical design adds in this direction, so by default nothing is added for it |
+| `telescope.psf_across_slit` | none added, so the blur across the slit is the budget's 0.278 arcsec | RSC-2022033B rev. B, Table 3-1, whose current estimates for the terms before the slit, rows 2 to 6 and 20, add up to 0.278 arcsec in quadrature. `telescope.resolution_budget` applies them. No document gives what the optical design adds in the scan direction, so nothing is added for it |
 | `telescope.resolution_budget` | `current_estimate` | RSC-2022033B rev. B (28 Oct 2025), Tables 3-1 and 4-1 |
 | `telescope.pointing_jitter` | none, so the budget's 0.110 arcsec, or no jitter with `resolution_budget: none` | RSC-2022033B rev. B, Table 3-1 row 20 |
 | `simulation.slit_width` | 0.2 arcsec; the slits are 0.2, 0.4, 0.8 and 1.6 arcsec wide | RSC-2022021C |
@@ -53,7 +53,7 @@ RSC numbers are SOLAR-C documents, and SOLC-EUVST-MSSL numbers are documents of 
 | `detector.gain_e_per_dn` | 2.78 electrons per DN | SOLC-EUVST-MSSL-RP-0012 v2.0, Table 5-5, the design value |
 | `detector.dark_current_293k` | 20000 electrons per pixel per second | SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.7.3 (requirement). MSSL is testing the CCDs, and this will be updated when the test report is issued |
 | Dark current against temperature, set in the code | the 293 K value times 122 T^3 exp(-6400/T), held at its 198 K value below 198 K | Teledyne e2v CCD42-40 BSI datasheet, 1B300000-A1A version 1 (January 2024), for the law. MSSL's tests of the CCDs, whose report is not yet issued, confirm it down to 198 K |
-| `detector.full_well` | 150000 electrons | Teledyne e2v CCD42-40 BSI datasheet, 1B300000-A1A version 1 (January 2024); SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.6.1 requires more than 100000, typically 150000. SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, gives 75000 typical for the image area |
+| `detector.full_well` | 150000 electrons | SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.6.1, the typical value, with more than 100000 required, and SOLC-EUVST-MSSL-RP-0005 v1.0, Table 9-1, the expected value |
 | `detector.max_dn` | 65535 DN | SOLC-EUVST-MSSL-RP-0012 v2.0, Table 5-5: a 16-bit converter |
 | `detector.shutter` | true | SOLC-EUVST-MSSL-RP-0007 v1.2, Sec. 6.1.2: the SW CCD uses a mechanical shutter |
 | `detector.filter_distance` | 250 mm | SOLC-EUVST-MSSL-RP-0005 v1.0, Sec. 6.5, about 250 mm. The two documents differ, as SOLC-EUVST-MSSL-RP-0007 v1.2, Sec. 7.4.1, gives 244.22 mm nominal |

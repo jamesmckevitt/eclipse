@@ -90,7 +90,7 @@ A run takes each pixel's wavelength from `wvl_res`, and refuses focal plane sett
 | `resolution_budget` | `current_estimate`, `allocation` or `none` | `current_estimate` | - |
 | `pointing_jitter` | Pointing jitter FWHM, in place of the budget's | `0.110 arcsec` | - |
 | `psf_slit_width` | Slit the wavelength FWHM was measured with | `0.2 arcsec` | none |
-| `psf_across_slit` | FWHM of the blur across the slit | none | none |
+| `psf_across_slit` | FWHM of the optics' blur across the slit, added to the budget's for SWC | none, so the budget's 0.278 arcsec | none |
 | `slit_length` | Slit length | `280 arcsec` | - |
 | `fiducial_centres` | Middle of each fiducial along the slit, positive towards solar north | `[-70 arcsec, 25 arcsec]` | - |
 | `fiducial_lengths` | Fiducial lengths for the 0.2, 0.4, 0.8 and 1.6 arcsec slits | `[0.8, 0.8, 0.8, 1.6] arcsec` | - |
