@@ -142,6 +142,12 @@ An emission measure file holds a DEM or VDEM over an image, which `synthesise-sp
 
 ::: eclipse.synthesis.compute_goft_fiasco
 
+::: eclipse.synthesis.compute_dem
+
+::: eclipse.synthesis.build_em_tv
+
+::: eclipse.synthesis.line_of_sight_velocity
+
 ::: eclipse.synthesis.interpolate_g_on_dem
 
 ::: eclipse.synthesis.synthesise_spectra
