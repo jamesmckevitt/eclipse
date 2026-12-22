@@ -23,7 +23,8 @@ from matplotlib.ticker import NullFormatter
 
 from eclipse import (Detector_SWC, Telescope_EUVST, create_sunpy_maps_from_combo,
                      get_parameter_combinations, get_results_for_combination,
-                     load_instrument_response_results, read_synthesis)
+                     load_instrument_response_results, read_synthesis,
+                     read_synthesis_products)
 from eclipse.analysis import format_exposure_time_colorbar
 
 OUT = Path(sys.argv[1])
@@ -371,10 +372,30 @@ def uniform():
     save(fig, "example-uniform")
 
 
+def dem_and_vdem():
+    """Mean DEM and VDEM of the active region's core."""
+    data = read_synthesis_products("run/input/muram_ar_vdem.h5",
+                                   keys=["dem_map", "em_tv", "logT_grid", "vel_grid"])
+    logT = data["logT_grid"]
+    velocity = data["vel_grid"].to_value(u.km / u.s)
+    dem = data["dem_map"].mean(axis=(0, 1)) / (10**logT * np.log(10))
+    vdem = data["em_tv"].mean(axis=(0, 1))
+    fig, axes = plt.subplots(1, 2, figsize=(8, 3.5), layout="constrained")
+    axes[0].step(logT, dem, where="mid")
+    axes[0].set_yscale("log")
+    axes[0].set_xlabel("log10(T / K)")
+    axes[0].set_ylabel("DEM [cm^-5 K^-1]")
+    drawn = axes[1].pcolormesh(logT, velocity, vdem.T, norm=LogNorm(vdem.max() / 1e6, vdem.max()))
+    axes[1].set_xlabel("log10(T / K)")
+    axes[1].set_ylabel("Velocity [km/s]")
+    fig.colorbar(drawn, ax=axes[1], label="Emission measure [cm^-5]")
+    save(fig, "example-dem")
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     every = (stages, slit_and_frame, frame_spectrum, sweep, binning, noise, psf, slits, slit_mask,
-             blend_fit, doppler, precision, exposure_time, uniform)
+             blend_fit, doppler, precision, exposure_time, uniform, dem_and_vdem)
     for make in [globals()[name] for name in sys.argv[2:]] or every:
         make()
         print(make.__name__)
