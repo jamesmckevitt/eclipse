@@ -16,6 +16,23 @@ pip install eclipse
 
 ECLIPSE needs Python 3.11 or later. The first time you synthesise, ECLIPSE offers to download and build the CHIANTI atomic database for [fiasco](https://fiasco.readthedocs.io/).
 
+CHIANTI has moved its database to [Zenodo](https://doi.org/10.5281/zenodo.25105774), but fiasco 0.9.0 looks for it at the old address. If the download fails with "HTTP Error 404: Not Found", build the database in Python instead:
+
+```python
+import fiasco
+from astropy.utils.data import conf
+from fiasco.util import check_database
+
+conf.remote_timeout = 300   # Zenodo can be slow to start sending the file
+check_database(
+    fiasco.defaults["hdf5_dbase_root"],
+    ask_before=False,
+    ascii_dbase_url="https://zenodo.org/records/25105774/files/CHIANTI_11.0.2_database.tar.gz",
+)
+```
+
+The download is about 600 MB, and building the database takes about ten minutes. You only need to do this once.
+
 ## What a run file holds
 
 A run file is the [configuration file](observe/simulate.md#the-run-file) of a run, but with an atmosphere to synthesise in place of a synthesis file. Here is a short one:
