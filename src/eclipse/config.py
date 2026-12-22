@@ -1966,11 +1966,12 @@ class Detector_LW:
         model has it. A sum of n independent exponentials of mean G is a
         gamma distribution of shape n and scale G, so one gamma draw per
         pixel gives the sum. An exponential's variance is its mean squared,
-        so the MCP doubles the variance of the photon count: the
-        signal-to-noise of n detected photons is sqrt(n / 2), not sqrt(n).
+        so the MCP doubles the variance of the photon count. The
+        signal-to-noise of n detected photons is then sqrt(n / 2), not
+        sqrt(n).
 
-        The electrons do not depend on the photon's wavelength, and there is
-        no Fano spread: the visible photons the APS detects each give one
+        The electrons do not depend on the photon's wavelength. There is no
+        Fano spread, as the visible photons the APS detects each give one
         electron, and the spread comes from the MCP.
 
         Parameters
@@ -2013,12 +2014,12 @@ class Telescope_EUVST_LW:
     disperses onto the IAPS in first and second order. There is no filter.
 
     The throughput is that of the sensitivity budget RSC-2022035, current
-    best estimate: the collecting area times the coating reflectance, the
-    Debye-Waller loss of the mirror's microroughness, the grating efficiency
-    in `order` and the contamination factor. The detector efficiency is
-    applied by the detector, as a draw. With the detector efficiency this
-    reproduces the budget's effective area to 0.05 per cent on every row:
-    0.243 cm2 at H I 1215.67 A and 6.82 cm2 at H I 1025.72 A.
+    best estimate. It is the collecting area times the coating reflectance,
+    the Debye-Waller loss of the mirror's microroughness, the grating
+    efficiency in `order` and the contamination factor. The detector
+    efficiency is applied by the detector, as a draw. With it, this
+    reproduces the budget's effective area to 0.05 per cent on every row,
+    such as 0.243 cm2 at H I 1215.67 A and 6.82 cm2 at H I 1025.72 A.
 
     band and order must match the detector's. They also set psf_params,
     from the resolution RSC-2022021C gives for the band.
@@ -2146,15 +2147,15 @@ class Simulation:
     n_iter : int
         Number of Monte Carlo iterations. Default 10.
     slit_width : u.Quantity
-        Slit width: 0.2, 0.4, 0.8 or 1.6 arcsec for SWC, 1 or 2 arcsec for
-        EIS. Default 0.2 arcsec.
+        Slit width: 0.2, 0.4, 0.8 or 1.6 arcsec for SWC and LW, 1 or 2
+        arcsec for EIS. Default 0.2 arcsec.
     ncpu : int
         Number of CPU cores to use; -1 for all of them. Default -1.
     instrument : str
-        `"SWC"` (default) or `"EIS"`.
+        `"SWC"` (default), `"LW"` or `"EIS"`.
     vis_sl : u.Quantity
         Visible stray light, in photons per second per cm2: before the filter
-        for SWC, and at the CCD for EIS. Default 0.
+        for SWC, and at the CCD for EIS. Must be 0 for LW. Default 0.
     psf : bool
         Whether to blur the spectra with the PSF. Default False.
     psf_boundary : str

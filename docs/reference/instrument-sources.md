@@ -87,7 +87,7 @@ These settings are used by [full-CCD frames](../observe/full-ccd-frames.md). A r
 
 ## EUVST-LW
 
-The LW channel has settings of its own, for its telescope and its intensified APS detector. The documents are the IAPS specification SSD-SPC-ET004, the sensitivity budget RSC-2022035 of 29 May 2026, and the optical design summary RSC-2022021C. Some values of the intensifier are only in NRL's model of the IAPS noise, and no project document gives them.
+The LW channel has settings of its own, for its telescope and for its detector, an intensified APS (IAPS). Most of the defaults come from the IAPS specification SSD-SPC-ET004, the sensitivity budget RSC-2022035 of 29 May 2026, and the optical design summary RSC-2022021C. No project document gives some of the values for the intensifier, so these come from NRL's model of the IAPS noise.
 
 <!-- LW settings: sources and plain defaults are written by tools/update_instrument_sources.py; see CONTRIBUTING.md -->
 

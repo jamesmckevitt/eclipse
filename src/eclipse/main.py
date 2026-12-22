@@ -165,7 +165,7 @@ def _check_lw_config(det_fixed: dict, det_sweep: dict, tel_fixed: dict, tel_swee
     The band and diffraction order are fields of both Detector_LW and
     Telescope_EUVST_LW, since each needs them, but they describe one
     observation. Written in either section they are copied to the other, and
-    written differently in both they are refused. They cannot be swept: a
+    written differently in both they are refused. They cannot be swept, as a
     line lands on one band in one order.
     """
     for key in ("band", "order"):
@@ -211,10 +211,11 @@ def _check_lw_sections(config: dict) -> None:
 
 def _lw_band_and_order(wavelength: u.Quantity, given: dict, hint: str = "") -> dict:
     """
-    LW band and order for a line: where it lands, unless `given` holds them.
+    LW band and order a line lands on.
 
-    A band or order in `given` is checked against the line. `hint` is added
-    to the message when the line lands on no LW detector.
+    A band or order in `given` is used instead, once checked against the
+    line. `hint` is added to the message when the line lands on no LW
+    detector.
     """
     wavelength = u.Quantity(wavelength).to(u.AA)
     found = lw_band_of(wavelength)

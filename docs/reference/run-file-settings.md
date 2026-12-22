@@ -44,7 +44,7 @@ This page lists every setting of a run file, with its default. You give a value 
 
 ## detector
 
-LW's are under [LW](#lw).
+This table is for SWC and EIS. You can find the settings for LW under [LW](#lw).
 
 | Key | What it sets | SWC | EIS |
 | --- | --- | --- | --- |
@@ -81,7 +81,7 @@ A run takes each pixel's wavelength from `wvl_res`, and refuses focal plane sett
 
 ## telescope
 
-LW's are under [LW](#lw).
+This table is for SWC and EIS. You can find the settings for LW under [LW](#lw).
 
 | Key | What it sets | SWC | EIS |
 | --- | --- | --- | --- |
@@ -105,7 +105,7 @@ LW's are under [LW](#lw).
 
 ## LW
 
-LW has detector and telescope settings of its own. Others, such as `slit_length`, do not apply to it.
+The LW channel has detector and telescope settings of its own, which are listed here. The others in those two sections, such as `slit_length`, do not apply to it.
 
 | Key | What it sets | Default |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ LW has detector and telescope settings of its own. Others, such as `slit_length`
 | `telescope.psf_type`, `telescope.psf_params`, `telescope.psf_slit_width` | PSF, as for SWC | `gaussian`, the band's, `0.2 arcsec` |
 | `telescope.pm_table`, `telescope.grating_table_1st`, `telescope.grating_table_2nd`, `telescope.contamination_table` | Primary mirror reflectance, grating efficiency in each order, and contamination throughput tables | packaged |
 
-`band` and `order` each take one value, not a sweep.
+`band` and `order` each take one value, and cannot be swept.
 
 ## filter
 
