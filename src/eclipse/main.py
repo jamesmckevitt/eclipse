@@ -17,7 +17,7 @@ import astropy.units as u
 from .config import (AluminiumFilter, Detector_SWC, Detector_EIS, Detector_LW,
                      Telescope_EUVST, Telescope_EIS, Telescope_EUVST_LW, Simulation,
                      check_pinhole_lists, _load_throughput_table)
-from .config import _FOCAL_PLANE_SETTINGS, _old_names_used, _same_setting
+from .config import _FOCAL_PLANE_SETTINGS, _old_names_used, _refuse_sw_settings, _same_setting
 from .config import LW_BAND_COVERAGE, check_lw_wavelength, lw_band_of
 from .data_processing import (_whole_pixels, crop_to_the_slit, load_atmosphere, rebin_atmosphere,
                               create_uniform_intensity_cube, pad_spectral_axis, rebin_spectra)
@@ -186,11 +186,7 @@ def _check_lw_config(det_fixed: dict, det_sweep: dict, tel_fixed: dict, tel_swee
     if any(np.any(u.Quantity(value).value != 0) for value in vis_sl):
         raise ValueError("The LW detector does not respond to visible light, so vis_sl must be 0 "
                          "for LW.")
-    for key in ("slit_mask", "focal_plane_dispersion"):
-        if sim_fixed.get(key) or True in sim_sweep.get(key, []):
-            raise ValueError(
-                f"simulation.{key} describes the SW slit and focal plane, so it is "
-                f"not supported for LW.")
+    _refuse_sw_settings(lambda key: sim_fixed.get(key) or True in sim_sweep.get(key, []))
     if (any_pinhole_key or sim_fixed.get("enable_pinholes")
             or any(sim_sweep.get("enable_pinholes", []))
             or "pinhole_visible_wavelength" in sim_fixed

@@ -301,6 +301,10 @@ class TestConfiguration:
         with pytest.raises(ValueError, match="Pinholes"):
             Simulation(instrument="LW", enable_pinholes=True,
                        pinhole_sizes=[1 * u.um], pinhole_positions=[0.5])
+        for key in ("slit_mask", "focal_plane_dispersion"):
+            with pytest.raises(ValueError, match=f"simulation.{key}.*not supported for LW"):
+                Simulation(instrument="LW", **{key: True})
+            assert getattr(Simulation(instrument="SWC", **{key: True}), key) is True
 
     def test_lw_keys(self):
         config = {"instrument": "LW", "detector": {"band": "LW1", "read_noise_rms": "30 electron/pix"},

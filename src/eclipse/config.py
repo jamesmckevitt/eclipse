@@ -2120,6 +2120,18 @@ class Telescope_EUVST_LW:
         return self.collecting_area * self.throughput(wl0)
 
 
+def _refuse_sw_settings(is_on) -> None:
+    """
+    Refuse for LW the simulation settings that describe the SW slit and focal plane.
+
+    `is_on(name)` says whether the setting called `name` is on.
+    """
+    for name in ("slit_mask", "focal_plane_dispersion"):
+        if is_on(name):
+            raise ValueError(f"simulation.{name} describes the SW slit and focal plane, so it "
+                             f"is not supported for LW.")
+
+
 @dataclass
 class Simulation:
     """
@@ -2276,6 +2288,7 @@ class Simulation:
                 raise ValueError(
                     "Pinholes are holes in the SW filter, which the LW light does "
                     "not pass through, so they are not supported for LW.")
+            _refuse_sw_settings(lambda name: getattr(self, name))
 
         if self.psf_boundary not in ("replicate", "zero"):
             raise ValueError(
