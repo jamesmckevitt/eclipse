@@ -36,7 +36,7 @@ These short scripts show you how to use the `eclipse` package from Python. Each 
 
 <div class="grid cards" markdown>
 
--   [![The mean DEM of a small atmosphere, and its mean emission measure by temperature and velocity](images/dem_and_vdem.png)](dem-and-vdem.md)
+-   [![The mean DEM of the core of an active region, and its mean emission measure by temperature and velocity](images/dem_and_vdem.png)](dem-and-vdem.md)
 
     [DEM and VDEM](dem-and-vdem.md)
 
