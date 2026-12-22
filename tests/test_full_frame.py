@@ -21,6 +21,7 @@ from eclipse.synthesis_file import read_synthesis, read_synthesis_products
 
 REST = 195.119
 G0 = 1e-24  # erg cm3 / s, at every temperature and density
+PERFECT = dict(cte_parallel=1.0, cte_serial=1.0)  # no charge left behind
 
 
 def _flat_goft_at(rest):
@@ -92,7 +93,9 @@ def sharp_frame(uniform_synthesis):
 
 @pytest.fixture(scope="module")
 def blurred_frame(uniform_synthesis):
-    """Frame of the uniform corona with the PSF and no noise. Tests must not change it.
+    """Frame of the uniform corona with the PSF, no noise and perfect transfers.
+
+    Tests must not change it.
 
     The 1000 s exposure keeps the read-out smear small. The resolution budget
     is left out, as its blur across the slit would carry light past the edges
@@ -100,7 +103,7 @@ def blurred_frame(uniform_synthesis):
     """
     return full_ccd_frame(uniform_synthesis, slit_position=0.3 * u.Mm, exposure=1000 * u.s,
                           telescope=Telescope_EUVST(resolution_budget="none"), noise=False,
-                          n_workers=1)
+                          det=Detector_SWC(**PERFECT), n_workers=1)
 
 
 def _one_line(products, logN=None, g_off_the_synthesis=None, rest=REST):
@@ -258,11 +261,11 @@ def test_a_frame_with_imperfect_serial_transfer_trails_into_the_overscan(uniform
     """
     from eclipse.readout import ReadoutSequence, dark_current_time, serial_dark_shares
 
-    det = Detector_SWC(cte_serial=0.999)
+    det = Detector_SWC(cte_parallel=1.0, cte_serial=0.999)
     frame = full_ccd_frame(uniform_synthesis, slit_position=0.3 * u.Mm, exposure=500 * u.s,
                            det=det, noise=False, n_workers=1)
     perfect = full_ccd_frame(uniform_synthesis, slit_position=0.3 * u.Mm, exposure=500 * u.s,
-                             noise=False, n_workers=1)
+                             det=Detector_SWC(**PERFECT), noise=False, n_workers=1)
     pre, over, half = det.serial_prescan, det.serial_overscan, det.n_columns // 2
     sequence = ReadoutSequence.from_detector(det)
     dark = (det.dark_current * dark_current_time(500 * u.s, sequence, det.n_rows)).to_value(
@@ -280,6 +283,18 @@ def test_a_frame_with_imperfect_serial_transfer_trails_into_the_overscan(uniform
         unlit = photons[:, column] == 0
         assert np.array_equal(dn[unlit], dark_only[unlit])
         assert np.all(perfect.dn["left"][:, sample] == 0)
+
+
+def test_the_default_camera_leaves_charge_behind(sharp_frame):
+    """The line's charge arrives late by (row + 1) * (1 - cte) / cte rows on average.
+
+    This is the mean of the negative binomial number of packets it is late by.
+    """
+    rate, photons = sharp_frame.rate["left"], sharp_frame.photons["left"]
+    rows = np.arange(photons.shape[0])
+    sent = np.average(rows[:rate.shape[0]], weights=rate.sum(axis=1))
+    late = np.average(rows, weights=photons.sum(axis=1)) - sent
+    assert late == pytest.approx((sent + 1) * (1 - 0.999993) / 0.999993, rel=1e-3)
 
 
 def test_a_pixels_emission_measure_is_shared_between_the_densities_either_side():
@@ -531,7 +546,7 @@ def test_a_frame_takes_its_settings_from_a_simulation(uniform_synthesis, blurred
     sim = Simulation(slit_width=0.2 * u.arcsec, psf=True, noise=False)
     frame = full_ccd_frame(uniform_synthesis, slit_position=0.3 * u.Mm, exposure=1000 * u.s,
                            telescope=Telescope_EUVST(resolution_budget="none"), sim=sim,
-                           n_workers=1)
+                           det=Detector_SWC(**PERFECT), n_workers=1)
     _same_frames(frame, blurred_frame)
 
 
@@ -852,7 +867,8 @@ def test_a_frame_with_the_psf_and_noise_draws_its_photons(uniform_synthesis):
     """No rate is below zero, so the Poisson draw takes them all."""
     np.random.seed(0)
     frame = full_ccd_frame(uniform_synthesis, slit_position=0.3 * u.Mm, exposure=1 * u.s,
-                           telescope=Telescope_EUVST(resolution_budget="none"), n_workers=1)
+                           telescope=Telescope_EUVST(resolution_budget="none"),
+                           det=Detector_SWC(**PERFECT), n_workers=1)
     for ccd in ("left", "right"):
         assert (frame.rate[ccd] >= 0).all()
         lit = frame.rate[ccd] > 0
@@ -1014,7 +1030,7 @@ def test_uniform_stray_light_adds_its_electrons_to_every_lit_pixel(uniform_synth
     on lit rows, to within the 1 DN of rounding both frames. The line, on
     the left CCD, is the same in both frames.
     """
-    det = Detector_SWC(n_columns=64, shutter=shutter)
+    det = Detector_SWC(n_columns=64, shutter=shutter, **PERFECT)
     without, with_stray = _stray_frames(uniform_synthesis, det, noise=False)
     gain = det.gain_e_per_dn.to_value(u.electron / u.DN)
     image, overscan = _image_samples(det), _overscan_samples(det)
@@ -1043,7 +1059,7 @@ def test_stray_light_trails_along_the_serial_register_into_the_overscan(uniform_
 
     Each of the 104 samples summed can be 1 DN off from rounding both frames.
     """
-    det = Detector_SWC(n_columns=64, cte_serial=0.999)
+    det = Detector_SWC(n_columns=64, cte_parallel=1.0, cte_serial=0.999)
     without, with_stray = _stray_frames(uniform_synthesis, det, noise=False)
     gain = det.gain_e_per_dn.to_value(u.electron / u.DN)
     seconds = _stray_seconds(det, "right", 1.0)

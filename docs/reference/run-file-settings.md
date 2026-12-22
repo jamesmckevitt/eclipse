@@ -46,7 +46,7 @@ This page lists every setting of a run file, with its default. You give a value 
 
 | Key | What it sets | SWC | EIS |
 | --- | --- | --- | --- |
-| `ccd_temperature` | CCD temperature, for the dark current; from 198 K to 300 K | `-60 Celsius` | `-60 Celsius` |
+| `ccd_temperature` | CCD temperature, for the dark current; from 198 K to 300 K | `-60 Celsius` | `-40 Celsius` |
 | `dark_current_293k` | Dark current at 293 K | `20000 electron / (pix s)` | `250 electron / (pix s)` |
 | `qe_euv` | Quantum efficiency for EUV | `0.76` | `0.64` |
 | `qe_vis` | Quantum efficiency for visible light | `1.0` | `0.65` |
@@ -68,8 +68,8 @@ This page lists every setting of a run file, with its default. You give a value 
 | `row_transfer_time` | Time per row transfer | `15 us` | - |
 | `pixel_period` | Time per pixel along the serial register | `500 ns` | - |
 | `serial_prescan`, `serial_overscan` | Samples read before and after a row's image pixels | `50`, `20` | - |
-| `parallel_overscan_rows` | Rows read after the last image row | `20` | - |
-| `cte_parallel`, `cte_serial` | Charge transfer efficiency; a run refuses values below 1 | `1` | - |
+| `parallel_overscan_rows` | Rows read after the last image row | `16` | - |
+| `cte_parallel`, `cte_serial` | Charge transfer efficiency, for full-CCD frames; a run takes it as 1, and refuses any value but 1 or the default | `0.999993` | - |
 | `dispersion` | Wavelength in Angstrom against mm from the middle of the CCD gap, as polynomial coefficients | `[198.885944, 1.2516577, -1.361114e-4]` | - |
 | `wavelength_offset` | Shift added to every row's wavelength | `0 Angstrom` | - |
 | `lit_band` | Wavelengths that reach the CCDs | `[170.0 Angstrom, 212.3 Angstrom]` | - |
@@ -107,7 +107,7 @@ These settings describe the SWC filter. For EIS they are ignored, with a warning
 | --- | --- | --- |
 | `al_thickness` | Aluminium thickness | `1485 angstrom` |
 | `oxide_thickness` | Aluminium oxide thickness | `95 angstrom` |
-| `c_thickness` | Carbon thickness | `0 angstrom` |
+| `c_thickness` | Carbon thickness | `40 angstrom` |
 | `mesh_throughput` | Fraction the mesh lets through | `0.8` |
 | `al_table`, `oxide_table`, `c_table` | Transmission tables of a layer `table_thickness` thick | packaged |
 | `table_thickness` | Thickness the tables are for | `1000 angstrom` |

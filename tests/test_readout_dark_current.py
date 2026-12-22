@@ -1,5 +1,6 @@
 """Dark current collected during the clear and the read-out, in runs."""
 import dataclasses
+import warnings
 
 import astropy.units as u
 import numpy as np
@@ -13,6 +14,7 @@ from eclipse.readout import (FocalPlane_SWC, ReadoutSequence, dark_current_time,
                              windows_from_wavelengths)
 
 DET = Detector_SWC()
+PERFECT = Detector_SWC(cte_parallel=1.0, cte_serial=1.0)
 TEL = Telescope_EUVST()
 INTENSITY = 1000 * u.erg / (u.s * u.cm**2 * u.sr)
 EXPOSURE = 10 * u.s
@@ -27,9 +29,12 @@ FOCAL_PLANE = FocalPlane_SWC.from_detector(DET)
 
 
 def _per_row(windows):
-    """Dark time of each image row, with `windows` read and the other rows dumped."""
+    """Dark time of each image row, with `windows` read and the other rows dumped.
+
+    The transfers are perfect, as a run takes them.
+    """
     n_rows = FOCAL_PLANE.n_rows
-    sequence = ReadoutSequence.from_detector(DET, windows=windows)
+    sequence = ReadoutSequence.from_detector(PERFECT, windows=windows)
     return dark_current_time(EXPOSURE, sequence, n_rows)[:n_rows]
 
 
@@ -120,4 +125,11 @@ def test_charge_transfer_is_left_out_with_a_warning():
     cube = _cube(195.119 * u.AA)
     with pytest.warns(UserWarning, match="does not model charge transfer"):
         time = _dark_time(cube, EXPOSURE, leaky, sim)
-    assert np.array_equal(time, _dark_time(cube, EXPOSURE, DET, sim))
+    # The default detector is taken with perfect transfers too, without a warning.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        default = _dark_time(cube, EXPOSURE, DET, sim)
+        perfect = _dark_time(cube, EXPOSURE, PERFECT, sim)
+        # Without an overscan, charge would be left in the register.
+        _dark_time(cube, EXPOSURE, Detector_SWC(serial_overscan=0), sim)
+    assert np.array_equal(time, default) and np.array_equal(perfect, default)

@@ -14,7 +14,7 @@ The default settings describe EUVST-SW, as in [McKevitt et al. (2026), PASJ 78, 
 
 ### Hinode/EIS
 
-The EIS slits are 1 and 2 arcsec wide. Its slots are not modelled. For EIS, the `filter:` section and `telescope.microroughness_sigma` are ignored with a warning, and pinholes are refused. Its PSF is a Gaussian 3 pixels wide (Ugarte-Urra 2016, EIS Software Note 2).
+The EIS slits are 1 and 2 arcsec wide. Its slots are not modelled. For EIS, the `filter:` section and `telescope.microroughness_sigma` are ignored with a warning, and pinholes are refused. Its PSF is a Gaussian 3 pixels wide (Ugarte-Urra 2016, EIS Software Note 8).
 
 #### EIS effective area
 

@@ -111,5 +111,6 @@ A full-CCD frame and a simulated observation model the instrument in slightly di
 | Wavelength of each pixel | `detector.wvl_res`, or the focal plane's with `simulation.focal_plane_dispersion` | the focal plane's dispersion |
 | The gap between the CCDs | not modelled | no rows from 198.26 to 199.51 Angstrom |
 | Rows outside the 170.0 to 212.3 Angstrom band | lit | dark |
-| Smear without a shutter, and charge transfer | refused | modelled |
+| Smear without a shutter | refused | modelled |
+| Charge left behind by each transfer | not modelled | modelled, with approximate noise |
 | Prescan and overscan | none | both |

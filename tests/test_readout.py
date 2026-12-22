@@ -188,9 +188,9 @@ def test_a_read_row_costs_the_whole_register():
 
 
 def test_reading_every_row_takes_as_long_as_the_rows_cost():
-    # 2048 image rows plus 20 parallel overscan rows, each moved and read.
+    # 2048 image rows plus 16 parallel overscan rows, each moved and read.
     sequence = ReadoutSequence(windows=[])
-    expected = 2068 * (15.0e-6 + 547.0e-6)
+    expected = 2064 * (15.0e-6 + 547.0e-6)
     assert sequence.readout_duration(2048).to_value(u.s) == pytest.approx(expected)
 
 
@@ -199,8 +199,8 @@ def test_windows_pay_for_the_rows_they_read_and_dump_the_rest():
     # rows and the overscan go through the register.
     windows = [(100 * i, 100 * i + 39) for i in range(16)]
     sequence = ReadoutSequence(windows=windows)
-    read_rows = 16 * 40 + 20
-    expected = 2068 * 15.0e-6 + read_rows * 547.0e-6
+    read_rows = 16 * 40 + 16
+    expected = 2064 * 15.0e-6 + read_rows * 547.0e-6
     assert sequence.readout_duration(2048).to_value(u.s) == pytest.approx(expected)
 
 
@@ -497,7 +497,10 @@ def test_the_read_out_and_focal_plane_take_their_camera_from_the_detector():
 
     sequence = ReadoutSequence.from_detector(det, windows=[(0, 9)])
     assert sequence.shutter is True
-    assert (sequence.cte_parallel, sequence.cte_serial) == (1.0, 1.0)
+    # The camera's transfers are those of the CCD specification. A sequence
+    # made without a detector has perfect ones.
+    assert (sequence.cte_parallel, sequence.cte_serial) == (0.999993, 0.999993)
+    assert (ReadoutSequence().cte_parallel, ReadoutSequence().cte_serial) == (1.0, 1.0)
     leaky = ReadoutSequence.from_detector(Detector_SWC(cte_parallel=0.99999, cte_serial=0.9999))
     assert (leaky.cte_parallel, leaky.cte_serial) == (0.99999, 0.9999)
     assert sequence.row_transfer_time == 20.0 * u.us
@@ -522,7 +525,10 @@ def test_the_read_out_and_focal_plane_take_their_camera_from_the_detector():
 
 
 def test_the_defaults_are_those_of_the_default_camera():
-    """Built on their own, both classes match the default `Detector_SWC` camera."""
+    """Built on their own, both classes match the default `Detector_SWC` camera.
+
+    Only the charge transfer differs, which is perfect unless a detector gives it.
+    """
     det = Detector_SWC()
     fp, from_det = FocalPlane_SWC(), FocalPlane_SWC.from_detector(det)
     for name in ("n_rows", "n_columns", "pixel_size", "gap", "plate_scale"):
@@ -530,7 +536,7 @@ def test_the_defaults_are_those_of_the_default_camera():
     sequence, from_det = ReadoutSequence(), ReadoutSequence.from_detector(det)
     for name in ("shutter", "row_transfer_time", "pixel_period", "serial_prescan",
                  "serial_image_pixels", "serial_overscan", "parallel_overscan_rows",
-                 "dump_rows", "windows", "cte_parallel", "cte_serial"):
+                 "dump_rows", "windows"):
         assert np.all(getattr(sequence, name) == getattr(from_det, name)), name
     # Values from the documents, so a change to either class is caught.
     assert sequence.line_read_time.to_value(u.us) == pytest.approx(547.0)

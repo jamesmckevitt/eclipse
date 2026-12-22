@@ -898,13 +898,14 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
             "detector.shutter must be true for an instrument run, which models frames taken "
             "with the shutter closed outside the exposure. Frames taken without it are "
             "modelled by eclipse.readout, which takes the detector's settings.")
-    # A run does not model charge transfer either, so a CTE below 1 would be ignored.
+    # A run does not model charge transfer either, so another CTE would be ignored.
     for name in ("cte_parallel", "cte_serial"):
-        if name in det_sweep or det_fixed.get(name, 1.0) != 1.0:
+        default = getattr(Detector_SWC, name)
+        if name in det_sweep or det_fixed.get(name, default) not in (1.0, default):
             raise ValueError(
-                f"detector.{name} must be 1 for an instrument run, which does not model "
-                f"charge transfer. Charge left behind as a frame is read is modelled by "
-                f"eclipse.readout, which takes the detector's settings.")
+                f"detector.{name} must be 1 or its default, {default}, for an instrument run, "
+                f"which does not model charge transfer. Charge left behind as a frame is read "
+                f"is modelled by eclipse.readout, which takes the detector's settings.")
     # Nor does it take its wavelengths from the SW focal plane, which it uses
     # only to find each wavelength's row, for the dark current, and, with
     # focal_plane_dispersion, the pixel width. Other values would disagree
@@ -1059,7 +1060,7 @@ def _run_config(config: dict, name: str, *, source: str | None = None, debug: bo
         elif instrument == "EIS":
             warnings.warn(
                 "The EIS PSF is not well understood. We use a symmetrical Gaussian kernel with "
-                "a FWHM of 3 pixels from Ugarte-Urra (2016) EIS Software Note 2.",
+                "a FWHM of 3 pixels from Ugarte-Urra (2016), EIS Software Note 8.",
                 UserWarning,
             )
 

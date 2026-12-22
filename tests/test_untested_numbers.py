@@ -138,7 +138,7 @@ def test_the_effective_area_is_the_product_of_its_parts():
         nm = wavelength.to_value(u.nm)
         filter_throughput = (table(flt.al_table)(nm) ** (1485 / 1000)
                              * table(flt.oxide_table)(nm) ** (95 / 1000)
-                             * table(flt.c_table)(nm) ** 0 * 0.8)
+                             * table(flt.c_table)(nm) ** (40 / 1000) * 0.8)
         expected = (0.5 * np.pi * (14.0 * u.cm) ** 2 * table(tel.pm_table)(nm)
                     * np.exp(-(4 * np.pi * 0.6 / nm) ** 2) * table(tel.grating_table)(nm)
                     * filter_throughput)

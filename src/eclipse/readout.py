@@ -343,7 +343,7 @@ class ReadoutSequence:
         sets the row time.
     parallel_overscan_rows : int
         Rows clocked and read after the last image row. Without a shutter
-        they hold only smear.
+        they hold the smear.
     dump_rows : int
         Row transfers that clear the image area before the exposure.
         Default a whole CCD. A frame always starts from an empty chip, so
@@ -356,7 +356,8 @@ class ReadoutSequence:
     cte_parallel, cte_serial : float
         Charge transfer efficiency of one row transfer and of one serial
         transfer: the fraction of a packet's charge that moves, the rest
-        joining the packet behind. 1 is perfect.
+        joining the packet behind. Default 1, a perfect transfer;
+        :meth:`from_detector` takes the camera's.
     """
 
     shutter: bool = Detector_SWC.shutter
@@ -368,8 +369,8 @@ class ReadoutSequence:
     parallel_overscan_rows: int = Detector_SWC.parallel_overscan_rows
     dump_rows: int = Detector_SWC.n_rows
     windows: List[Tuple[int, int]] = field(default_factory=list)
-    cte_parallel: float = Detector_SWC.cte_parallel
-    cte_serial: float = Detector_SWC.cte_serial
+    cte_parallel: float = 1.0
+    cte_serial: float = 1.0
 
     @classmethod
     def from_detector(cls, det: Detector_SWC, *, windows: Sequence[Tuple[int, int]] = (),
@@ -733,7 +734,7 @@ def _along_register(frame: np.ndarray, sequence: ReadoutSequence, power: int = 1
         raise ValueError(
             f"A transfer along the serial register needs the frame's every column, "
             f"{2 * half} for two halves of {half}, to know how far each is from its "
-            f"output; got {n_columns}."
+            f"output; got {n_columns}. For part of a frame, set cte_serial to 1."
         )
     arrived = np.zeros_like(frame)
     trails = []

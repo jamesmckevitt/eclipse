@@ -267,12 +267,13 @@ def _dark_time(I_cube: NDCube, t_exp: u.Quantity, det, sim) -> u.Quantity:
             focal_plane, [((wavelength.min() - half) * u.AA, (wavelength.max() + half) * u.AA)])
     except ValueError:
         windows = [(n_rows - 1, n_rows - 1)]
-    sequence = ReadoutSequence.from_detector(det, windows=windows)
-    if sequence.cte_parallel != 1 or sequence.cte_serial != 1:
+    if any(getattr(det, name) not in (1, getattr(Detector_SWC, name))
+           for name in ("cte_parallel", "cte_serial")):
         warnings.warn("A run does not model charge transfer, so the detector's cte_parallel "
                       "and cte_serial are taken as 1 here. Charge left behind as a frame is "
                       "read is modelled by eclipse.readout.", UserWarning, stacklevel=3)
-        sequence = dataclasses.replace(sequence, cte_parallel=1.0, cte_serial=1.0)
+    perfect = dataclasses.replace(det, cte_parallel=1.0, cte_serial=1.0)
+    sequence = ReadoutSequence.from_detector(perfect, windows=windows)
     per_row = dark_current_time(t_exp, sequence, n_rows)[:n_rows]
     return np.interp(rows, np.arange(n_rows), per_row.to_value(u.s)) * u.s
 

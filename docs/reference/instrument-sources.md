@@ -2,7 +2,7 @@
 
 This page gives the default of each instrument setting, and the document it comes from. The settings themselves are described in [Run file settings](run-file-settings.md).
 
-RSC numbers are SOLAR-C documents, and SOLC-EUVST-MSSL numbers are documents of the SW camera. TASI-SCE-SSS-0001 and EUVST-CNR-REQ-001 are the requirements of the slit assembly. RSC-2022021C is the optical design summary of March 2025, for design version 20230909. MSSL/SLB-EIS numbers are documents of the EIS camera.
+RSC numbers are SOLAR-C documents, and SOLC-EUVST-MSSL numbers are documents of the SW camera. TASI-SCE-SSS-0001 and EUVST-CNR-REQ-001 are the requirements of the slit assembly. RSC-2022021C is the optical design summary of March 2025, for design version 20230909. MSSL/SLB-EIS numbers are documents of the EIS camera. The EIS Software Notes come with SolarSoft, in `hinode/eis/doc/eis_notes`. The Marconi test sheets, DAS547806AS-2 issue 2, are those of the long wavelength CCD, 00443-12-1, and the short, 00443-12-07.
 
 ## EUVST telescope and optics
 
@@ -31,7 +31,7 @@ RSC numbers are SOLAR-C documents, and SOLC-EUVST-MSSL numbers are documents of 
 | Setting | Default | Source |
 | --- | --- | --- |
 | `filter.al_thickness`, `filter.oxide_thickness` | 1485 and 95 Angstrom | SOLC-EUVST-MSSL-SP-0008 v1.0, a 1500 Angstrom film. McKevitt et al. (2026), PASJ, 78, 1524, Sec. 2.3.5.1, takes 1 per cent of it as oxide and adds 40 Angstrom of oxide on each side |
-| `filter.c_thickness` | 0 Angstrom | A modelling choice, a clean filter. McKevitt et al. (2026), PASJ, 78, 1524, Sec. 2.3.5.1, uses 20 Angstrom on each side |
+| `filter.c_thickness` | 40 Angstrom | RSC-2022035C, Sec. 5.2.1, the current best estimate of the contamination, 20 Angstrom on each side |
 | `filter.mesh_throughput` | 0.8 | SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-2: 80% transmission, to be confirmed. Its effective area in Sec. 7.1.3 uses 0.81 |
 | `filter.al_table`, `filter.oxide_table`, `filter.c_table`, `filter.table_thickness` | packaged tables for 1000 Angstrom layers | Henke filter transmission calculator (henke.lbl.gov) |
 
@@ -59,8 +59,8 @@ RSC numbers are SOLAR-C documents, and SOLC-EUVST-MSSL numbers are documents of 
 | `detector.row_transfer_time` | 15 us | SWC modes table; it gives the read-out times of SOLC-EUVST-MSSL-RP-0007 v1.2, Table 5-11 |
 | `detector.pixel_period` | 500 ns | SOLC-EUVST-MSSL-RS-0002 v2.0 |
 | `detector.serial_prescan`, `detector.serial_overscan` | 50 and 20; each settable from 0 to 200 | SOLC-EUVST-MSSL-RS-0002 v2.0 for the range. The read-out times of SOLC-EUVST-MSSL-RP-0007 v1.2, Table 5-11, follow from 50 prescan and 16 overscan |
-| `detector.parallel_overscan_rows` | 20 | A modelling choice, the same as the serial overscan. SOLC-EUVST-MSSL-RP-0003 v1.4, Sec. 5.4.1, gives 2064 rows, 16 more than the image |
-| `detector.cte_parallel`, `detector.cte_serial` | 1, a perfect transfer | A modelling choice. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1 requires more than 0.999993; SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, gives 0.99999 as typical |
+| `detector.parallel_overscan_rows` | 16 | SOLC-EUVST-MSSL-RP-0003 v1.4, Sec. 5.4.1, which gives 2064 rows, 16 more than the image |
+| `detector.cte_parallel`, `detector.cte_serial` | 0.999993 | SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1, the least allowed at -60 Celsius at the start of the mission. SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, gives 0.99999 as typical |
 
 ## EUVST-SW focal plane
 
@@ -93,16 +93,16 @@ These settings are used by [full-CCD frames](../observe/full-ccd-frames.md). A r
 
 | Setting | Default | Source |
 | --- | --- | --- |
-| `telescope.calibration` | `ground` | Pre-flight MSSL calibration, April 2007 (Lang et al. 2006, Applied Optics, 45, 8689); `dz2013`, `warren2014` and `dz2025` from Del Zanna (2013), Warren, Ugarte-Urra & Landi (2014) and Del Zanna et al. (2025) |
-| `telescope.psf_params` | 3 pixels FWHM | Ugarte-Urra (2016), EIS Software Note 2 |
-| `detector.qe_euv` | 0.64 | EIS Software Note 2 |
-| `detector.qe_vis` | 0.65 | Marconi CCD42-20 test sheets of the EIS flight CCDs (2002), 0.61 to 0.65 at 500 and 650 nm |
+| `telescope.calibration` | `ground` | Pre-flight MSSL calibration, April 2007 (EIS Software Note 2 v0.8; Lang et al. 2006, Applied Optics, 45, 8689). `dz2013` is from Del Zanna (2013), A&A, 555, A47, `warren2014` from Warren, Ugarte-Urra and Landi (2014), ApJS, 213, 11, and `dz2025` from Del Zanna et al. (2025), arXiv:2308.06609 |
+| `telescope.psf_params` | 3 pixels FWHM | EIS Software Note 8 v1.0 (Ugarte-Urra 2016), Sec. 6 |
+| `detector.qe_euv` | 0.64 | EIS Software Note 2 v0.8, Sec. 2.5 |
+| `detector.qe_vis` | 0.65 | Marconi test sheets DAS547806AS-2 of the EIS flight CCDs (2002), 0.61 to 0.65 at 500 and 650 nm |
 | Dark current against temperature, set in the code | the 293 K value times 1.14e6 T^3 exp(-9080/T), held at its 198 K value below 198 K | Teledyne e2v CCD42-40 BSI datasheet, 1B300000-A1A version 1 (January 2024), for a CCD of the same type as EIS's (advanced inverted mode). The 198 K limit is the one from MSSL's tests of the EUVST-SW CCDs |
-| `detector.read_noise_rms` | 14.427 electrons | 2.29 DN times 6.3 electrons per DN, as in eispac (Weberg et al. 2023, JOSS, 8, 4914), measured with the shutter closed. EIS Software Note 1 gives a dark current error of 2.24 to 2.37 DN for the four CCD quadrants. On the ground, MSSL measured 9.9 to 13.9 electrons with the camera (MSSL/SLB-EIS/TN032.01), and the CCDs alone gave 6.3 to 8.2 electrons at 500 kHz (Marconi CCD42-20 test sheets, 2002) |
-| `detector.gain_e_per_dn` | 6.3 electrons per DN | eis_cal in SolarSoft, since April 2007 |
-| `detector.dark_current_293k` | 250 electrons per pixel per second | Marconi CCD42-20 test sheets of the EIS flight CCDs (2002), the limit at 20 Celsius. They measured 178 and 179 |
+| `detector.read_noise_rms` | 14.427 electrons | 2.29 DN times 6.3 electrons per DN, as in eispac (Weberg et al. 2023, JOSS, 8, 4914), measured with the shutter closed. EIS Software Note 1 v3.8, Sec. 4, gives a dark current error of 2.24 to 2.37 DN for the four CCD quadrants. On the ground, MSSL measured 9.9 to 13.9 electrons with the camera (MSSL/SLB-EIS/TN032.01), and the CCDs alone gave 6.3 to 8.2 electrons at 500 kHz (Marconi test sheets DAS547806AS-2, 2002) |
+| `detector.gain_e_per_dn` | 6.3 electrons per DN | eis_cal in SolarSoft, since April 2007, and eispac (Weberg et al. 2023, JOSS, 8, 4914). EIS Software Note 2 v0.8, Sec. 2.5, gives an earlier value of 6.93 |
+| `detector.dark_current_293k` | 250 electrons per pixel per second | Marconi test sheets DAS547806AS-2 of the EIS flight CCDs (2002), the limit at 20 Celsius. They measured 178 and 179 |
 | `detector.wvl_res` | 22.3 mA per pixel | eis_cal in SolarSoft, 22.332 mA for the long wavelength CCD and 22.317 mA for the short |
-| `detector.plate_scale_angle` | 1 arcsec per pixel | MSSL, Solar-B EIS CCD camera requirements, where 13.5 micron is 1 arcsec |
-| `detector.max_dn` | 16383 DN | eis_prep in SolarSoft, which marks 16383 DN, the top of EIS's 14-bit range, as saturated |
-| `detector.ccd_temperature` | -60 Celsius | Marconi CCD42-20 test sheets of the EIS flight CCDs (2002), the temperature of the cold tests. In flight the CCDs are at -46 to -36 Celsius (MSSL, EIS dark current variations, July 2011) |
+| `detector.plate_scale_angle` | 1 arcsec per pixel | Watanabe and the EIS Team (2007), Plasma Fusion Res., 2, S1011, Table 1, 13.53 micron per arcsec at the CCD |
+| `detector.max_dn` | 16383 DN | EIS Software Note 1 v3.8, Sec. 3.1, the top of EIS's 14-bit range |
+| `detector.ccd_temperature` | -40 Celsius | EIS Software Note 6 v3, Sec. 4, which gives its thresholds for warm and hot pixels at 233 K. In flight the CCDs were typically at -46 to -36 Celsius from 2007 to 2011 (Bradley, Variations in dark current for the Hinode EIS instrument, MSSL, July 2011) |
 | `detector.pix_size` | 13.5 micron | MSSL/SLB-EIS/SP010.05, EIS Read-Out Electronics Analogue Design Specification |

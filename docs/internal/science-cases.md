@@ -27,8 +27,8 @@ The `--base` file is a configuration without a line:
 
 ```yaml
 n_iter: 100
-filter:
-  c_thickness: 40 angstrom
+telescope:
+  microroughness_sigma: 1 nm
 ```
 
 Its settings replace the defaults. A `simulation` section in it can also replace a case's exposure time or slit width. You can use this to sweep exposure times, for example.

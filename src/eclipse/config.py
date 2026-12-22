@@ -680,15 +680,16 @@ _SW_CCD_SPEC = "SOLC-EUVST-MSSL-SP-0001 v1.4"
 _SCAN_SOURCE = ("SOLC-EUVST-MSSL-RS-0002 v2.0 for the range. The read-out times of "
                 "SOLC-EUVST-MSSL-RP-0007 v1.2, Table 5-11, follow from 50 prescan and 16 "
                 "overscan")
-_CTE_SOURCE = ("A modelling choice. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1 requires more than "
-               "0.999993; SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, gives 0.99999 as typical")
+_CTE_SOURCE = ("SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1, the least allowed at -60 Celsius at the "
+               "start of the mission. SOLC-EUVST-MSSL-RP-0007 v1.2, Table 6-1, gives 0.99999 as "
+               "typical")
 _PAIR_ENERGY_SOURCE = ("Scholze et al. (1998), J. Appl. Phys. 84, 2926, for photons of 50 to "
                        "1500 eV; slope of -0.0131 per cent per K from Lowe and Sareen (2007), "
                        "Nucl. Instrum. Methods A 576, 367")
 _ROUGHNESS_SOURCE = ("RSC-2022035C, Sec. 5.2.1, the current best estimate, from a coated "
                      "engineering model. SOLC-EUVST-MSSL-RP-0005 v1.0, Table 6-1, gives the "
                      "specification, 0.3 nm")
-_EIS_TEST_SHEETS = "Marconi CCD42-20 test sheets of the EIS flight CCDs (2002)"
+_EIS_TEST_SHEETS = "Marconi test sheets DAS547806AS-2 of the EIS flight CCDs (2002)"
 
 
 @dataclass
@@ -702,7 +703,7 @@ class AluminiumFilter:
     Parameters
     ----------
     al_thickness, oxide_thickness, c_thickness : u.Quantity
-        Thickness of each layer. Default 1485, 95 and 0 angstrom.
+        Thickness of each layer. Default 1485, 95 and 40 angstrom.
     mesh_throughput : float
         Fraction of light the supporting mesh lets through. Default 0.8.
     al_table, oxide_table, c_table : path
@@ -721,9 +722,9 @@ class AluminiumFilter:
         default=95 * u.angstrom,
         metadata={"source": _FILTER_THICKNESS_SOURCE, "unit": "Angstrom"})
     c_thickness: u.Quantity = field(
-        default=0 * u.angstrom,
-        metadata={"source": "A modelling choice, a clean filter. McKevitt et al. (2026), PASJ, "
-                            "78, 1524, Sec. 2.3.5.1, uses 20 Angstrom on each side",
+        default=40 * u.angstrom,
+        metadata={"source": "RSC-2022035C, Sec. 5.2.1, the current best estimate of the "
+                            "contamination, 20 Angstrom on each side",
                   "unit": "Angstrom"})
     mesh_throughput: float = field(
         default=0.8,
@@ -853,15 +854,13 @@ class Detector_SWC:
         each row. Default 50 and 20. Each can be set in flight, from 0 to
         200.
     parallel_overscan_rows : int
-        Rows clocked and read after the last image row. Default 20.
+        Rows clocked and read after the last image row. Default 16.
     cte_parallel, cte_serial : float
         Charge transfer efficiency along the columns and along the serial
         register: the fraction of a packet's charge moved by one transfer,
-        the rest being left to the next packet. Default 1, a perfect
-        transfer. SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1 requires more than
-        0.999993 at -60 Celsius at the start of the mission;
-        SOLC-EUVST-MSSL-RP-0007 v1.2 Table 6-1 gives 0.99999 as typical for
-        both.
+        the rest being left to the next packet. Default 0.999993, from
+        SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1. An instrument run does not
+        model charge transfer.
     fano_factor : float or None
         Fano factor, which sets the spread in electrons per photon. Default
         None, for the material's in :data:`DETECTOR_MATERIALS` (0.115 for
@@ -992,13 +991,12 @@ class Detector_SWC:
         default=20, kw_only=True,
         metadata={"source": _SCAN_SOURCE})
     parallel_overscan_rows: int = field(
-        default=20, kw_only=True,
-        metadata={"source": "A modelling choice, the same as the serial overscan. "
-                            "SOLC-EUVST-MSSL-RP-0003 v1.4, Sec. 5.4.1, gives 2064 rows, 16 more "
-                            "than the image"})
-    cte_parallel: float = field(default=1.0, kw_only=True,
+        default=16, kw_only=True,
+        metadata={"source": "SOLC-EUVST-MSSL-RP-0003 v1.4, Sec. 5.4.1, which gives 2064 rows, "
+                            "16 more than the image"})
+    cte_parallel: float = field(default=0.999993, kw_only=True,
                                 metadata={"source": _CTE_SOURCE})
-    cte_serial: float = field(default=1.0, kw_only=True,
+    cte_serial: float = field(default=0.999993, kw_only=True,
                               metadata={"source": _CTE_SOURCE})
     # Properties of the material, None for those in DETECTOR_MATERIALS.
     fano_factor: float | None = field(
@@ -1103,32 +1101,34 @@ class Detector_EIS:
     quantum efficiency 0.64 for EUV and 0.65 for visible light, read noise
     14.427 electron per pixel, 6.3 electron per DN, 22.3 mA per pixel and 1
     arcsec per pixel along the slit. `dark_current_293k` is 250 electron per
-    pixel per second, scaled by the advanced inverted mode law of
-    :func:`calculate_dark_current`. `fano_factor`, `pair_energy_300k` and
-    `pair_energy_slope` are as for `Detector_SWC`. There are no full-well,
-    filter, shutter, focal plane or CCD read-out settings.
+    pixel per second, scaled to `ccd_temperature` (-40 Celsius) by the
+    advanced inverted mode law of :func:`calculate_dark_current`.
+    `fano_factor`, `pair_energy_300k` and `pair_energy_slope` are as for
+    `Detector_SWC`. There are no full-well, filter, shutter, focal plane or
+    CCD read-out settings.
     """
     _OLD_NAMES = {"_dark_current_293k": "dark_current_293k"}
 
-    ccd_temperature: u.Quantity = field(default=-60 * u.deg_C,
-                                        metadata={"source": _EIS_TEST_SHEETS + ", the "
-                                                            "temperature of the cold tests. In "
-                                                            "flight the CCDs are at -46 to -36 "
-                                                            "Celsius (MSSL, EIS dark current "
-                                                            "variations, July 2011)",
-                                                  "unit": "Celsius"})
-    qe_euv: float = field(default=0.64, metadata={"source": "EIS Software Note 2"})
+    ccd_temperature: u.Quantity = field(
+        default=-40 * u.deg_C,
+        metadata={"source": "EIS Software Note 6 v3, Sec. 4, which gives its thresholds for warm "
+                            "and hot pixels at 233 K. In flight the CCDs were typically at -46 "
+                            "to -36 Celsius from 2007 to 2011 (Bradley, Variations in dark "
+                            "current for the Hinode EIS instrument, MSSL, July 2011)",
+                  "unit": "Celsius"})
+    qe_euv: float = field(default=0.64,
+                          metadata={"source": "EIS Software Note 2 v0.8, Sec. 2.5"})
     qe_vis: float = field(default=0.65, metadata={"source": _EIS_TEST_SHEETS + ", 0.61 to "
                                                       "0.65 at 500 and 650 nm"})
     read_noise_rms: u.Quantity = field(
         default=14.427 * u.electron / u.pixel,
         metadata={"source": "2.29 DN times 6.3 electrons per DN, as in eispac (Weberg et al. "
                             "2023, JOSS, 8, 4914), measured with the shutter closed. EIS "
-                            "Software Note 1 gives a dark current error of 2.24 to 2.37 DN for "
-                            "the four CCD quadrants. On the ground, MSSL measured 9.9 to 13.9 "
-                            "electrons with the camera (MSSL/SLB-EIS/TN032.01), and the CCDs "
-                            "alone gave 6.3 to 8.2 electrons at 500 kHz (Marconi CCD42-20 test "
-                            "sheets, 2002)",
+                            "Software Note 1 v3.8, Sec. 4, gives a dark current error of 2.24 "
+                            "to 2.37 DN for the four CCD quadrants. On the ground, MSSL measured "
+                            "9.9 to 13.9 electrons with the camera (MSSL/SLB-EIS/TN032.01), and "
+                            "the CCDs alone gave 6.3 to 8.2 electrons at 500 kHz (Marconi test "
+                            "sheets DAS547806AS-2, 2002)",
                   "unit": "electrons"})
     dark_current: u.Quantity = field(init=False)
     dark_current_293k: u.Quantity = field(
@@ -1137,11 +1137,13 @@ class Detector_EIS:
                             "179", "unit": "electrons per pixel per second"})
     gain_e_per_dn: u.Quantity = field(
         default=6.3 * u.electron / u.DN,
-        metadata={"source": "eis_cal in SolarSoft, since April 2007", "unit": "electrons per DN"})
+        metadata={"source": "eis_cal in SolarSoft, since April 2007, and eispac (Weberg et al. "
+                            "2023, JOSS, 8, 4914). EIS Software Note 2 v0.8, Sec. 2.5, gives an "
+                            "earlier value of 6.93", "unit": "electrons per DN"})
     max_dn: u.Quantity = field(
         default=16383 * u.DN / u.pixel,
-        metadata={"source": "eis_prep in SolarSoft, which marks 16383 DN, the top of EIS's "
-                            "14-bit range, as saturated", "unit": "DN"})
+        metadata={"source": "EIS Software Note 1 v3.8, Sec. 3.1, the top of EIS's 14-bit range",
+                  "unit": "DN"})
     pix_size: u.Quantity = field(default=(13.5 * u.um).cgs / u.pixel,
                                  metadata={"source": "MSSL/SLB-EIS/SP010.05, EIS Read-Out "
                                                      "Electronics Analogue Design Specification",
@@ -1152,8 +1154,9 @@ class Detector_EIS:
                                           "unit": "mA per pixel"})
     plate_scale_angle: u.Quantity = field(
         default=1 * u.arcsec / u.pixel,
-        metadata={"source": "MSSL, Solar-B EIS CCD camera requirements, where 13.5 micron is 1 "
-                            "arcsec", "unit": "arcsec per pixel"})
+        metadata={"source": "Watanabe and the EIS Team (2007), Plasma Fusion Res., 2, S1011, "
+                            "Table 1, 13.53 micron per arcsec at the CCD",
+                  "unit": "arcsec per pixel"})
     material: str = "silicon"
     # Properties of the material, None for those in DETECTOR_MATERIALS.
     fano_factor: float | None = field(default=None, kw_only=True)
@@ -1529,7 +1532,7 @@ class Telescope_EIS:
     """
     psf_type: str = "gaussian"
     psf_params: list = field(default_factory=lambda: [3.0 * u.pixel, 3.0 * u.pixel],  # [spatial_fwhm, spectral_fwhm] in pixels
-                             metadata={"source": "Ugarte-Urra (2016), EIS Software Note 2",
+                             metadata={"source": "EIS Software Note 8 v1.0 (Ugarte-Urra 2016), Sec. 6",
                                        "unit": "pixels"})
     # None gives every slit the same spectral FWHM. Set it to the slit
     # psf_params was measured with to make the spectral PSF follow the slit,
@@ -1540,10 +1543,11 @@ class Telescope_EIS:
     psf_across_slit: u.Quantity | None = field(default=None, kw_only=True)
     calibration: str = field(
         default="ground",
-        metadata={"source": "Pre-flight MSSL calibration, April 2007 (Lang et al. 2006, Applied "
-                            "Optics, 45, 8689); `dz2013`, `warren2014` and `dz2025` from Del "
-                            "Zanna (2013), Warren, Ugarte-Urra & Landi (2014) and Del Zanna et "
-                            "al. (2025)"})
+        metadata={"source": "Pre-flight MSSL calibration, April 2007 (EIS Software Note 2 v0.8; "
+                            "Lang et al. 2006, Applied Optics, 45, 8689). `dz2013` is from Del "
+                            "Zanna (2013), A&A, 555, A47, `warren2014` from Warren, Ugarte-Urra "
+                            "and Landi (2014), ApJS, 213, 11, and `dz2025` from Del Zanna et al. "
+                            "(2025), arXiv:2308.06609"})
     date: str | None = None
 
     def __post_init__(self):

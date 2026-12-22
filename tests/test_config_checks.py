@@ -225,10 +225,11 @@ def test_a_run_without_the_shutter_is_refused_rather_than_taken_as_with_it(
 @pytest.mark.parametrize("name", ["cte_parallel", "cte_serial"])
 def test_a_run_with_charge_left_behind_is_refused_rather_than_taken_as_without(
         tmp_path, monkeypatch, name):
-    """A CTE below 1 is refused, as a run does not model charge transfer."""
-    with pytest.raises(ValueError, match=f"detector.{name} must be 1 for an instrument run"):
+    """A CTE other than 1 or the default is refused, as a run does not model charge transfer."""
+    with pytest.raises(ValueError, match=f"detector.{name} must be 1 or its default"):
         _run(tmp_path, monkeypatch, {**UNIFORM, "detector": {name: 0.99999}})
-    _run(tmp_path, monkeypatch, {**UNIFORM, "detector": {name: 1.0}})
+    for accepted in (1.0, getattr(Detector_SWC, name)):
+        _run(tmp_path, monkeypatch, {**UNIFORM, "detector": {name: accepted}})
 
 
 def test_the_cameras_read_out_settings_are_taken_from_the_configuration():

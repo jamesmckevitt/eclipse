@@ -69,8 +69,8 @@ The shutter, the timing and the register layout are the camera's, so they come f
 - `shutter`: `True` keeps the chip dark outside the exposure, which is what an instrument run assumes. A configuration file with `shutter: false` is refused. `False` is the case this module is for, so `from_detector` also takes it as an argument.
 - `row_transfer_time`: 15 us by default, and can be changed in flight.
 - `pixel_period`, `serial_prescan`, `serial_overscan`: the register read, 50 + 1024 + 20 samples per output at 500 ns. The 1024 image pixels are half the detector's columns. Each output reads one half of the register. Both scans can be set between 0 and 200 in flight.
-- `parallel_overscan_rows`: rows moved and read after the last image row. Without a shutter they hold only smear, because their charge crosses the whole lit area on the way out. They therefore measure the smear directly.
-- `cte_parallel`, `cte_serial`: the charge transfer efficiency of a row transfer and of a transfer along the serial register, 1 (perfect) by default. See [Charge left behind](#charge-left-behind).
+- `parallel_overscan_rows`: rows moved and read after the last image row. Without a shutter they hold the smear, because their charge crosses the whole lit area on the way out, and little else. They therefore measure the smear almost directly.
+- `cte_parallel`, `cte_serial`: the charge transfer efficiency of a row transfer and of a transfer along the serial register, 0.999993 by default. See [Charge left behind](#charge-left-behind).
 
 The windows and the clear belong to an observation, so you give them to `from_detector`:
 
@@ -115,7 +115,7 @@ rate = np.repeat(rows[:, np.newaxis], fp.n_columns, axis=1)   # the same along t
 frame = expose(rate, 1.0 * u.s, sequence)       # photons, including the parallel overscan rows
 ```
 
-The frame has `parallel_overscan_rows` more rows than the image area. With a shutter, the smear is zero and those rows are empty.
+The frame has `parallel_overscan_rows` more rows than the image area. With a shutter, the smear is zero and those rows hold only the charge [left behind](#charge-left-behind) by the last image rows.
 
 `dark_current_time` gives how long each packet collects dark current, which is the time it spends in the image area. For an image row, that is its part of the clear, the exposure, and the wait while the rows before it are read. For a parallel overscan row, it is the time it takes to cross the chip during the read-out. It is the same with a shutter as without one, and longest for the rows read last.
 
@@ -134,9 +134,11 @@ electrons = detect(photons, mean, dark_current_time(1.0 * u.s, sequence, fp.n_ro
 dn = digitise(electrons, det)
 ```
 
+The Poisson draw is exact only for perfect transfers. [Charge left behind](#charge-left-behind) says what it leaves out.
+
 ## Charge left behind
 
-No transfer moves all of a packet's charge. Each transfer moves a fraction of it, called the charge transfer efficiency. The rest stays in the well the packet left, where the packet behind picks it up. So charge trails behind bright rows, towards the rows read after them, and is lost from the bright rows themselves. The CCD specification asks for an efficiency above 0.999993 at -60 C at the start of the mission (SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1), and the design reports give 0.99999 as typical for both directions (SOLC-EUVST-MSSL-RP-0007 v1.2 Table 6.1). The charge of the far rows makes about 2,000 transfers to reach the register. At 0.99999, about 2 percent of it therefore arrives in later packets. To model this, give the efficiencies to the detector:
+No transfer moves all of a packet's charge. Each transfer moves a fraction of it, called the charge transfer efficiency. The rest stays in the well the packet left, where the packet behind picks it up. So charge trails behind bright rows, towards the rows read after them, and is lost from the bright rows themselves. The CCD specification asks for an efficiency above 0.999993 at -60 C at the start of the mission (SOLC-EUVST-MSSL-SP-0001 v1.4 CCD-4.5.1), and this is the default. The design reports give 0.99999 as typical for both directions (SOLC-EUVST-MSSL-RP-0007 v1.2 Table 6-1). The charge of the far rows makes about 2,000 transfers to reach the register. At 0.999993, about 1.4 percent of it therefore arrives in later packets. To use other efficiencies, give them to the detector:
 
 ```python
 det = Detector_SWC(cte_parallel=0.99999, cte_serial=0.99999)
@@ -148,7 +150,7 @@ Every electron is taken to be left behind independently, with the same chance at
 
 `expose` gives the mean. A frame drawn from it with `np.random.poisson` has the right mean. But its noise leaves out how the charge left behind varies from frame to frame. `expose_variance` gives each pixel's variance with this included. A pixel that receives a fraction `P` of a charge `Q` gets `P**2` of its variance and `P * (1 - P)` of its mean.
 
-An instrument run does not model charge transfer, so a configuration file with either efficiency below 1 is refused.
+An instrument run does not model charge transfer and takes both efficiencies as 1. It refuses a configuration file that sets either to anything but 1 or the default.
 
 ## What is not modelled
 
