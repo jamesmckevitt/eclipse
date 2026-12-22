@@ -1,4 +1,4 @@
-// A menu of the released versions in the header, beside the site name, and a
+// A menu of the versions in the header, beside the site name, and a
 // banner on pages for an older or unreleased version, from the list Read the
 // Docs gives each page. The menu replaces the Read the Docs flyout. Read the
 // Docs adds this script to every version through the project's custom script
@@ -30,14 +30,23 @@
     if (old) old.remove();
 
     // `stable` is shown as the release it points to, which is not listed twice.
-    const name = (slug) => (slug === "stable" && release ? release : slug);
+    // `latest` is the master branch, and is shown as the development version.
+    const name = (slug) => {
+      if (slug === "latest") return "development";
+      return slug === "stable" && release ? release : slug;
+    };
     const box = element("div", "md-version");
     const current = element("button", "md-version__current", name(versions.current.slug));
     current.setAttribute("aria-label", "Select version");
     const list = element("ul", "md-version__list");
-    versions.active.forEach((version) => {
+    // Read the Docs lists `latest` first. The current release goes above it.
+    const order = (version) => ["stable", "latest"].indexOf(version.slug) + 1 || 3;
+    const sorted = [...versions.active].sort((a, b) => order(a) - order(b));
+    sorted.forEach((version) => {
       if (!version.urls || !version.urls.documentation || (release && version.slug === release)) return;
-      const label = version.slug === "stable" && release ? release + " (current)" : version.slug;
+      let label = name(version.slug);
+      if (version.slug === "stable" && release) label += " (current)";
+      if (version.slug === "latest") label += " (unreleased)";
       const link = element("a", "md-version__link", label);
       link.href = version.urls.documentation;
       const item = element("li", "md-version__item");
@@ -58,7 +67,7 @@
 
     const text = versions.current.type === "tag"
       ? `This is the documentation for ECLIPSE ${slug}, an older version. `
-      : "This is the documentation for unreleased code. ";
+      : "This is the documentation for unreleased code, which may have features your version does not. ";
     const inner = element("div", "md-banner__inner md-grid md-typeset", text);
     const link = element("a", "", release ? `Go to ${release}, the current release.` : "Go to the current release.");
     link.href = stable.urls.documentation;
