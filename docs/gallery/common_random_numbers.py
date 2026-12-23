@@ -7,7 +7,7 @@ from eclipse import (Detector_SWC, Simulation, Telescope_EUVST,
 
 telescope = Telescope_EUVST()
 simulation = Simulation(slit_width=0.2 * u.arcsec, expos=20 * u.s, psf=True)
-intensity = 300 * u.erg / (u.s * u.cm**2 * u.sr)
+intensity = 500 * u.erg / (u.s * u.cm**2 * u.sr)
 cube = create_uniform_intensity_cube(
     intensity, 195.119 * u.AA, 20 * u.km / u.s, Detector_SWC(), simulation,
     tel=telescope)
